@@ -110,6 +110,9 @@ export async function setup() {
   await ffmpeg('-i', out('clip-1080p.mp4'), '-c', 'copy', '-movflags', '+faststart', out('clip-faststart.mp4'));
   const whole = await readFile(out('clip-faststart.mp4'));
   await writeFile(out('clip-cut-off.mp4'), whole.subarray(0, whole.length / 2));
+  await ffmpeg(...testVideo('320x240', 4), '-c:v', 'libvpx', out('clip-4s.webm'));
+  const webm = await readFile(out('clip-4s.webm'));
+  await writeFile(out('clip-cut-off.webm'), webm.subarray(0, webm.length / 2));
   // A whole clip whose stated length is that of a second, longer sound track.
   await ffmpeg(
     ...testVideo('320x240', 1), '-f', 'lavfi', '-i', 'sine=duration=1', '-f', 'lavfi', '-i', 'sine=duration=4',

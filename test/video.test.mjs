@@ -61,9 +61,9 @@ describe('transcodeVideo', () => {
     expect(stdout.trim().split(/\s+/)).toEqual(['h264', 'aac']);
   }, 60000);
 
-  it('rejects a video that was cut off, instead of publishing the first part', async () => {
+  it.each(['mp4', 'webm'])('rejects a video that was cut off, instead of publishing the first part (%s)', async (ext) => {
     const out = join(dir, 'cut-off.mp4');
-    await expect(transcodeVideo(join(F, 'clip-cut-off.mp4'), out)).rejects.toThrow(/3\.0 seconds.*could be read/);
+    await expect(transcodeVideo(join(F, `clip-cut-off.${ext}`), out)).rejects.toThrow(/[34]\.0 seconds.*could be read/);
     await expect(access(out)).rejects.toThrow();
   }, 60000);
 
@@ -273,9 +273,14 @@ describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
     expect(await readFile(args, 'utf8')).toContain(` -fs ${1024 + 1024 * 1024} `);
   });
 
-  it.each([['one', '', false], ['several', ',{}', true]])('compares the length only if it knows which video it is (%s)', async (_label, other, accepted) => {
+  // The pictures of a whole video can end early too, for example if it ends on a still.
+  it.each([
+    ['cut off', 'offset 0x1f: partial file', '', false],
+    ['whole, with a harmless message', 'Referenced QT chapter track not found', '', true],
+    ['with several videos, so which length counts is unknown', 'offset 0x1f: partial file', ',{}', true],
+  ])('compares the length of a file only if it is of use (%s)', async (_label, message, other, accepted) => {
     const probe = (duration, more) => `echo '{"streams":[{"duration":"${duration}"}${more}],"format":{"format_name":"mov"}}'`;
-    const running = withTool('for last; do :; done; echo video > "$last"; echo "corrupt frame" >&2', () =>
+    const running = withTool('for last; do :; done; echo video > "$last"; echo "[mov] ' + `${message}" >&2`, () =>
       transcodeVideo('x.mp4', join(dir, 'length.mp4')).then(() => true, () => false),
     `case "$*" in *x.mp4) ${probe(9, other)};; *) ${probe(2, '')};; esac`);
     expect(await running).toBe(accepted);
