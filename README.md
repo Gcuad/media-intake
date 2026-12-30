@@ -111,9 +111,9 @@ ones. Run the same command again to continue.
 
 Only one run at a time can use a manifest. If the computer or the process is cut
 off, a file named `media-manifest.json.lock` can stay behind, and the next run
-tells you when it is safe to delete it. A temporary file named
-`.media-intake-….tmp…` can stay behind too, and the last finished file may be
-published again under a second name.
+tells you when it is safe to delete it. Hidden temporary files with `.tmp` in
+their name can stay behind too, and the last finished file may be published
+again under a second name.
 
 If two configs share a ledger or an output folder but not a manifest, do not run
 them at the same time.

@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll, vi } from 'vitest';
-import { mkdtemp, stat, access, readFile, writeFile, chmod } from 'node:fs/promises';
+import { mkdir, mkdtemp, stat, access, readFile, writeFile, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -23,6 +23,19 @@ describe('probeVideo', () => {
     expect(r.width).toBe(1920);
     expect(r.height).toBe(1080);
     expect(r.durationSeconds).toBeGreaterThan(2);
+  });
+
+  it('names the file, but not its folder, when a name has a "$"', async () => {
+    const path = join(dir, 'a$&b.mp4');
+    await writeFile(path, notVideo);
+    await expect(probeVideo(path)).rejects.toThrow(/^ffprobe failed: a\$&b\.mp4: /);
+  });
+
+  it.skipIf(process.platform === 'win32')('names no folder either when the folder name has a line break', async () => {
+    const folder = join(dir, 'client\nname');
+    await mkdir(folder);
+    await writeFile(join(folder, 'a.mp4'), notVideo);
+    await expect(probeVideo(join(folder, 'a.mp4'))).rejects.toThrow(/^ffprobe failed: a\.mp4: /);
   });
 });
 

@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  appendFileSync, chmodSync, createReadStream, existsSync, lstatSync, readdirSync, symlinkSync, truncateSync, writeFileSync,
+  appendFileSync, chmodSync, createReadStream, existsSync, linkSync, lstatSync, readdirSync, statSync, symlinkSync,
+  truncateSync, writeFileSync,
 } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { hashFile, readLedger, writeLedger } from '../lib/hash.mjs';
 import { readManifest, writeManifest } from '../lib/manifest.mjs';
 import { exists, useProject } from './project.mjs';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, writeFileSync: vi.fn(actual.writeFileSync), createReadStream: vi.fn(actual.createReadStream) };
+  const names = ['createReadStream', 'linkSync', 'statSync', 'writeFileSync'];
+  return { ...actual, ...Object.fromEntries(names.map((name) => [name, vi.fn(actual[name])])) };
 });
 
 const project = useProject();
@@ -134,6 +136,20 @@ describe('saving progress', () => {
     expect(result.rejected).toEqual([{ file: a, reason: expect.stringMatching(/changed.*run again/) }]);
     expect(result.accepted.map((x) => x.file)).toEqual([b]);
   }, 60000);
+
+  it('does not publish a file if it cannot tell whether that file changed', async () => {
+    await drop('gallery-1600.jpg', 'a.jpg');
+    await drop('gallery-1600.jpg', 'b.jpg');
+    const { statSync: stat } = await vi.importActual('node:fs');
+    statSync.mockImplementation((path, options) => {
+      if (basename(String(path)) === 'a.jpg' && options?.bigint) throw new Error('out of reach');
+      return stat(path, options);
+    });
+    let result;
+    try { result = await intake(); } finally { statSync.mockImplementation(stat); }
+    expect(result.rejected).toEqual([{ file: 'a.jpg', reason: expect.stringMatching(/run again/) }]);
+    expect(result.accepted.map((x) => x.file)).toEqual(['b.jpg']);
+  });
 
   it.skipIf(process.platform === 'win32').each(['manifestPath', 'ledgerPath', 'reportPath'])(
     'does not replace a broken link that arrived at "%s" at the same moment', async (key) => {
@@ -302,6 +318,27 @@ describe('saving progress', () => {
       expect(result.rejected).toEqual([{ file: 'a.jpg', reason: "EACCES: permission denied, stat 'images'" }]);
       expect(await readFile(project.config.reportPath, 'utf8')).not.toContain(basename(project.root));
     });
+
+    it.each(['hero-2400.jpg', 'clip-short.mp4'])('records %s even if its folder is lost right after publishing', async (fixture) => {
+      const parent = join(project.root, 'public');
+      const [a, b] = ['a', 'b'].map((n) => `${n}.${fixture.split('.')[1]}`);
+      await drop(fixture, a);
+      await drop(fixture, b);
+      const { linkSync: link } = await vi.importActual('node:fs');
+      linkSync.mockImplementation((from, to) => {
+        link(from, to);
+        if (basename(dirname(dirname(to))) === 'public' && to.endsWith('.jpg')) chmodSync(parent, 0o000);
+      });
+      let result;
+      try { result = await intake(); } finally {
+        linkSync.mockImplementation(link);
+        await chmod(parent, 0o700);
+      }
+      expect(result.rejected).toEqual([]);
+      expect(result.accepted.map((x) => x.file)).toEqual([a]);
+      expect(result.skipped.map((x) => x.file)).toEqual([b]);
+      expect(Object.values(readLedger(project.config.ledgerPath).entries).map((e) => e.source)).toEqual([a]);
+    }, 60000);
 
     it('keeps finished work when only the report cannot be saved', async () => {
       await mkdir(join(project.root, 'reports'));
