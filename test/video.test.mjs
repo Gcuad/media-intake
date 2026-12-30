@@ -137,6 +137,32 @@ describe('transcodeVideo', () => {
   }, 30000);
 });
 
+describe('a video with several tracks', () => {
+  const loudness = async (file) => {
+    const { stderr } = await run('ffmpeg', ['-i', file, '-map', '0:a', '-af', 'volumedetect', '-f', 'null', '-']);
+    return Number(/max_volume: (\S+) dB/.exec(stderr)[1]);
+  };
+
+  it('uses the tracks that are marked as the main ones', async () => {
+    const [out, poster] = [join(dir, 'main.mp4'), join(dir, 'main.jpg')];
+    expect(await transcodeVideo(join(F, 'clip-second-track.mp4'), out)).toMatchObject({ width: 640, height: 360 });
+    expect((await probeVideo(out)).durationSeconds).toBeGreaterThan(1.9);
+    expect(await loudness(out)).toBeGreaterThan(-40);
+    await extractPoster(join(F, 'clip-second-track.mp4'), poster);
+    expect(await sharp(poster).metadata()).toMatchObject({ width: 640, height: 360 });
+  }, 60000);
+
+  it('does not take a cover picture for a video', async () => {
+    await expect(transcodeVideo(join(F, 'song-with-cover.mp4'), join(dir, 'song.mp4'))).rejects.toThrow('no video stream found');
+  }, 60000);
+
+  it('passes over a sound track that ffmpeg does not know', async () => {
+    const out = join(dir, 'known-sound.mp4');
+    await transcodeVideo(join(F, 'clip-unknown-sound.mov'), out);
+    expect(await loudness(out)).toBeGreaterThan(-40);
+  }, 60000);
+});
+
 describe('metadata stripping', () => {
   const probeAll = async (file) => (await run('ffprobe', [
     '-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-of', 'json', file,
@@ -222,7 +248,7 @@ describe('extractPoster', () => {
 
 // Stand-in tools, for failures the real ffmpeg cannot be made to produce on demand.
 describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
-  const withTool = async (script, fn, probe = `echo '{"streams":[{}],"format":{"format_name":"mov"}}'`) => {
+  const withTool = async (script, fn, probe = `echo '{"streams":[{"codec_type":"video"}],"format":{"format_name":"mov"}}'`) => {
     const bin = await mkdtemp(join(tmpdir(), 'fake-bin-'));
     for (const [tool, body] of Object.entries({ ffmpeg: script, ffprobe: probe })) {
       await writeFile(join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
@@ -236,6 +262,11 @@ describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
     await withTool(`echo "$*" > "${args}"; exit 1`, () =>
       expect(transcodeVideo('x.mp4', join(dir, 'limited.mp4'), { maxBytes: 1024 })).rejects.toThrow());
     expect(await readFile(args, 'utf8')).toContain(` -fs ${1024 + 1024 * 1024} `);
+  });
+
+  it('does not take the name of a file for a full disk', async () => {
+    const script = 'for last; do :; done; echo video > "$last"; echo "no space left on device.mp4: corrupt frame" >&2';
+    await withTool(script, () => expect(transcodeVideo('x.mp4', join(dir, 'space.mp4'))).resolves.toBeTruthy());
   });
 
   it('does not accept an empty poster', async () => {

@@ -115,6 +115,27 @@ export async function setup() {
     ...testVideo('320x240', 1), '-f', 'lavfi', '-i', 'sine=duration=1', '-f', 'lavfi', '-i', 'sine=duration=4',
     '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libvpx', '-c:a', 'libopus', out('clip-long-sound.webm'),
   );
+  // The main tracks come second here: before them a short, small one and a silent one.
+  await ffmpeg(
+    ...testVideo('320x240', 0.5), ...testVideo('640x360', 2),
+    '-f', 'lavfi', '-i', 'anullsrc=duration=2', '-f', 'lavfi', '-i', 'sine=duration=2',
+    '-map', '0', '-map', '1', '-map', '2', '-map', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+    '-disposition:v:0', '0', '-disposition:v:1', 'default', '-disposition:a:0', '0', '-disposition:a:1', 'default',
+    out('clip-second-track.mp4'),
+  );
+  // A song with a cover picture, and no video.
+  await ffmpeg(
+    '-i', out('hero-2400.jpg'), '-i', out('clip-second-track.mp4'), '-map', '0', '-map', '1:3',
+    '-c', 'copy', '-disposition:v:0', 'attached_pic', out('song-with-cover.mp4'),
+  );
+  // Recent iPhones add a sound track that ffmpeg does not know. Its name makes the difference.
+  await ffmpeg(
+    ...testVideo('320x240', 1), '-f', 'lavfi', '-i', 'anullsrc=channel_layout=quad:duration=1', '-f', 'lavfi', '-i', 'sine=duration=1',
+    '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a:0', 'alac', '-c:a:1', 'aac',
+    out('clip-unknown-sound.mov'),
+  );
+  const known = await readFile(out('clip-unknown-sound.mov'), 'latin1');
+  await writeFile(out('clip-unknown-sound.mov'), known.replaceAll('alac', 'apac'), 'latin1');
   // HD colours, the way cameras store and mark them.
   await ffmpeg(
     '-f', 'lavfi', '-i', 'color=c=0xDA1D1D:size=1280x720:rate=30:duration=0.5',
