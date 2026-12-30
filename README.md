@@ -129,12 +129,14 @@ can still be in the old folder.
 To publish it again, leave the published files where they are, because nothing is
 ever replaced, and follow these steps:
 
-1. Save copies of the manifest and of `.media-intake-ledger.json` with new names.
+1. Save copies of the manifest and of `.media-intake-ledger.json` with names that
+   no other file has.
 2. In the two files themselves, not in the copies, delete the entry with the code
    that the report shows for this file, if there is one. Search for the code, not
    for the name, because another file can have the same name.
-3. Run the same command again. If the old name is taken, the file gets a new one,
-   which the report shows.
+3. Run the same command again, without `--dry-run`. If the old name is taken, the
+   file gets a new one, which the report shows. If the file is rejected, the saved
+   copies still have its entry.
 4. For a photo, copy your text from the saved copy into the new entry.
 
 ## Configuration
@@ -197,7 +199,7 @@ the tool, so only use one you trust.
 
 - **HEIC (iPhone) photos** are rejected with a clear message, because the
   standard build of [sharp](https://sharp.pixelplumbing.com) cannot decode them.
-  Export them as JPEG with a new name first.
+  Export them as JPEG with a name that no other file has first.
 - It reads `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`, `.heic`, `.mp4`, `.mov`,
   `.m4v` and `.webm`. Other files **and subfolders** are not processed. The
   report lists them under "Ignored".

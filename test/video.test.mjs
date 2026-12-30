@@ -63,7 +63,7 @@ describe('transcodeVideo', () => {
 
   it.each(['mp4', 'webm'])('rejects a video that was cut off, instead of publishing the first part (%s)', async (ext) => {
     const out = join(dir, 'cut-off.mp4');
-    await expect(transcodeVideo(join(F, `clip-cut-off.${ext}`), out)).rejects.toThrow(/[34]\.0 seconds.*could be read/);
+    await expect(transcodeVideo(join(F, `clip-cut-off.${ext}`), out)).rejects.toThrow(/[34]\.0 seconds.*could be read.*with a name that no other file has/);
     await expect(access(out)).rejects.toThrow();
   }, 60000);
 

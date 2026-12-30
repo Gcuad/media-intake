@@ -253,8 +253,8 @@ describe('runIntake', () => {
     await writeFile(join(project.from, 'broken.jpg'), 'not an image');
     await writeFile(join(project.from, 'broken.mp4'), 'not a video');
     const [photo, video] = (await intake()).rejected.map((r) => r.reason);
-    expect(photo).toMatch(/export it as a JPEG with a new name/);
-    expect(video).toMatch(/export it as an MP4 with a new name/);
+    expect(photo).toMatch(/export it as a JPEG with a name that no other file has/);
+    expect(video).toMatch(/export it as an MP4 with a name that no other file has/);
   });
 
   it('asks to check a photo that it had to read less strictly', async () => {
