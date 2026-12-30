@@ -1,0 +1,30 @@
+{
+  "name": "media-intake",
+  "version": "0.1.0",
+  "description": "Turn a messy folder of client photos and videos into web-ready files, with metadata such as GPS location removed.",
+  "keywords": ["images", "video", "exif", "gps", "privacy", "metadata", "sharp", "ffmpeg", "cli", "static-site"],
+  "license": "MIT",
+  "author": "Gcuad",
+  "type": "module",
+  "bin": {
+    "media-intake": "bin/media-intake.mjs"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
