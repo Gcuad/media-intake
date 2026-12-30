@@ -161,6 +161,16 @@ describe('runIntake', () => {
       await expectMissing(/`a #1\.jpg`.*"imageDir"/);
     });
 
+    it.each(['/images/', '/images/team'])('is missing if its entry leads to a folder (%s)', async (file) => {
+      await drop('gallery-1600.jpg', 'a.jpg');
+      await intake();
+      await mkdir(join(project.config.imageDir, 'team'));
+      const manifest = await readManifest(project.config.manifestPath);
+      manifest.items[0].file = file;
+      await writeManifest(project.config.manifestPath, manifest);
+      await expectMissing(/not in the current "imageDir"/);
+    });
+
     it.each(['a.mp4', 'a-poster.jpg'])('is missing if %s is gone', async (name) => {
       await drop('clip-short.mp4', 'a.mp4');
       await intake();
@@ -241,11 +251,16 @@ describe('runIntake', () => {
   });
 
   it('uses the local date', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 23, 30) });
+    vi.stubEnv('TZ', 'America/New_York');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-01-16T04:30:00Z') });
     try {
+      expect(new Date().getHours()).toBe(23);
       await drop('gallery-1600.jpg');
       await intake({ now: undefined });
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
     expect((await items())[0].addedAt).toBe('2026-01-15');
   });
 

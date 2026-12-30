@@ -64,6 +64,7 @@ describe('resolveConfig', () => {
     ['a public path with a line break', { publicImagePath: '/a\nb' }, /"publicImagePath"/],
     ['a public path with a backslash', { publicImagePath: '/a\\b' }, /"publicImagePath".*"\\"/],
     ['a public path with a loose percent sign', { publicImagePath: '/100% stuff' }, /"publicImagePath".*%25/],
+    ['a public path with an impossible character', { publicImagePath: '/%FF' }, /"publicImagePath"/],
     ['a public path of slashes only', { publicImagePath: '//' }, /"publicImagePath"/],
     ['a public path that starts with three slashes', { publicImagePath: '///images' }, /"publicImagePath".*extra slashes/],
     ['a list with an empty slot', { customFields: ['a', , 'b'] }, /"customFields"/],
