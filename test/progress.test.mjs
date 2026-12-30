@@ -315,7 +315,7 @@ describe('saving progress', () => {
   it.skipIf(process.platform === 'win32').each([0, 1])('stops, instead of rejecting good files, when the disk is full (exit code %s)', async (code) => {
     const bin = join(project.root, 'bin');
     await mkdir(bin);
-    await writeFile(join(bin, 'ffprobe'), `#!/bin/sh\necho '{"streams":[{"codec_type":"video"}],"format":{"format_name":"mov"}}'\n`, { mode: 0o755 });
+    await writeFile(join(bin, 'ffprobe'), `#!/bin/sh\necho '{"streams":[{}],"format":{"format_name":"mov"}}'\n`, { mode: 0o755 });
     await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\n[ "$1" = -version ] && exit\n' +
       'echo "Could not write header: No space left on device" >&2\necho "Nothing was written" >&2\n' + `exit ${code}\n`, { mode: 0o755 });
     await drop('clip-short.mp4');

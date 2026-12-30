@@ -128,14 +128,12 @@ export async function setup() {
     '-i', out('hero-2400.jpg'), '-i', out('clip-second-track.mp4'), '-map', '0', '-map', '1:3',
     '-c', 'copy', '-disposition:v:0', 'attached_pic', out('song-with-cover.mp4'),
   );
-  // Recent iPhones add a sound track that ffmpeg does not know. Its name makes the difference.
+  // A bigger track that only starts near the end, so ffmpeg does not take it for the video.
   await ffmpeg(
-    ...testVideo('320x240', 1), '-f', 'lavfi', '-i', 'anullsrc=channel_layout=quad:duration=1', '-f', 'lavfi', '-i', 'sine=duration=1',
-    '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a:0', 'alac', '-c:a:1', 'aac',
-    out('clip-unknown-sound.mov'),
+    ...testVideo('320x240', 8), '-itsoffset', '7', ...testVideo('640x360', 0.5), '-map', '0', '-map', '1',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    '-disposition:v:0', '0', '-disposition:v:1', 'default', out('clip-late-track.mp4'),
   );
-  const known = await readFile(out('clip-unknown-sound.mov'), 'latin1');
-  await writeFile(out('clip-unknown-sound.mov'), known.replaceAll('alac', 'apac'), 'latin1');
   // HD colours, the way cameras store and mark them.
   await ffmpeg(
     '-f', 'lavfi', '-i', 'color=c=0xDA1D1D:size=1280x720:rate=30:duration=0.5',

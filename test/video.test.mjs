@@ -79,6 +79,10 @@ describe('transcodeVideo', () => {
     await expect(transcodeVideo(path, join(dir, 'glitch-out.mp4'))).resolves.toMatchObject({ height: 1080 });
   }, 60000);
 
+  it('accepts any size limit, however high', async () => {
+    await expect(transcodeVideo(join(F, 'clip-short.mp4'), join(dir, 'high.mp4'), { maxBytes: 1e300 })).resolves.toBeTruthy();
+  }, 60000);
+
   it('says that a picture named like a video is a picture', async () => {
     const path = join(dir, 'photo.mp4');
     await copyFile(join(F, 'hero-2400.jpg'), path);
@@ -156,10 +160,15 @@ describe('a video with several tracks', () => {
     await expect(transcodeVideo(join(F, 'song-with-cover.mp4'), join(dir, 'song.mp4'))).rejects.toThrow('no video stream found');
   }, 60000);
 
-  it('passes over a sound track that ffmpeg does not know', async () => {
-    const out = join(dir, 'known-sound.mp4');
-    await transcodeVideo(join(F, 'clip-unknown-sound.mov'), out);
-    expect(await loudness(out)).toBeGreaterThan(-40);
+  // Which track ffmpeg takes here depends on its version, so compare with ffmpeg itself.
+  it('leaves the choice to ffmpeg if a track only starts near the end', async () => {
+    const [plain, out, poster] = ['plain.mp4', 'late.mp4', 'late.jpg'].map((name) => join(dir, name));
+    await run('ffmpeg', ['-v', 'error', '-i', join(F, 'clip-late-track.mp4'), plain]);
+    const { width, height, durationSeconds } = await probeVideo(plain);
+    expect(await transcodeVideo(join(F, 'clip-late-track.mp4'), out)).toMatchObject({ width, height });
+    expect((await probeVideo(out)).durationSeconds).toBeCloseTo(durationSeconds, 1);
+    await extractPoster(join(F, 'clip-late-track.mp4'), poster);
+    expect(await sharp(poster).metadata()).toMatchObject({ width, height });
   }, 60000);
 });
 
@@ -248,7 +257,7 @@ describe('extractPoster', () => {
 
 // Stand-in tools, for failures the real ffmpeg cannot be made to produce on demand.
 describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
-  const withTool = async (script, fn, probe = `echo '{"streams":[{"codec_type":"video"}],"format":{"format_name":"mov"}}'`) => {
+  const withTool = async (script, fn, probe = `echo '{"streams":[{}],"format":{"format_name":"mov"}}'`) => {
     const bin = await mkdtemp(join(tmpdir(), 'fake-bin-'));
     for (const [tool, body] of Object.entries({ ffmpeg: script, ffprobe: probe })) {
       await writeFile(join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
@@ -262,6 +271,14 @@ describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
     await withTool(`echo "$*" > "${args}"; exit 1`, () =>
       expect(transcodeVideo('x.mp4', join(dir, 'limited.mp4'), { maxBytes: 1024 })).rejects.toThrow());
     expect(await readFile(args, 'utf8')).toContain(` -fs ${1024 + 1024 * 1024} `);
+  });
+
+  it.each([['one', '', false], ['several', ',{}', true]])('compares the length only if it knows which video it is (%s)', async (_label, other, accepted) => {
+    const probe = (duration, more) => `echo '{"streams":[{"duration":"${duration}"}${more}],"format":{"format_name":"mov"}}'`;
+    const running = withTool('for last; do :; done; echo video > "$last"; echo "corrupt frame" >&2', () =>
+      transcodeVideo('x.mp4', join(dir, 'length.mp4')).then(() => true, () => false),
+    `case "$*" in *x.mp4) ${probe(9, other)};; *) ${probe(2, '')};; esac`);
+    expect(await running).toBe(accepted);
   });
 
   it('does not take the name of a file for a full disk', async () => {
