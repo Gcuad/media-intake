@@ -63,9 +63,9 @@ describe('acquireLock', () => {
   });
 });
 
-it.skipIf(process.platform === 'win32')('writeAtomic keeps a private file private', () => {
-  chmodSync(at('new1'), 0o600);
+it.skipIf(process.platform === 'win32').each([0o600, 0o666])('writeAtomic keeps the permissions of a file (%i)', (mode) => {
+  chmodSync(at('new1'), mode);
   writeAtomic(at('new1'), 'changed');
   expect(readFileSync(at('new1'), 'utf8')).toBe('changed');
-  expect(statSync(at('new1')).mode & 0o777).toBe(0o600);
+  expect(statSync(at('new1')).mode & 0o777).toBe(mode);
 });

@@ -31,6 +31,10 @@ describe('resolveConfig', () => {
       .toEqual({ minWidth: 600, smallWidth: 1400, heroWidth: 2000 });
   });
 
+  it.each(['/', '/my images', '//cdn.example.com/a', 'https://example.com/images'])('accepts "%s" as a public path', (publicImagePath) => {
+    expect(() => resolveConfig({ publicImagePath }, dir)).not.toThrow();
+  });
+
   it('accepts a full URL as a public path and drops trailing slashes', () => {
     const c = resolveConfig({ publicImagePath: 'https://cdn.example.com/img/', publicVideoPath: '/' }, dir);
     expect(c.publicImagePath).toBe('https://cdn.example.com/img');
@@ -55,6 +59,10 @@ describe('resolveConfig', () => {
     ['a public path with an empty host', { publicImagePath: 'https:///foo' }, /"publicImagePath"/],
     ['a public path that is no address', { publicImagePath: '//[' }, /"publicImagePath"/],
     ['a path with an invisible null character', { imageDir: 'a\0b' }, /"imageDir"/],
+    ['a public path with a space after it', { publicImagePath: 'https://cdn.example.com ' }, /"publicImagePath".*spaces/],
+    ['a public path that ends with a space', { publicVideoPath: '/videos ' }, /"publicVideoPath"/],
+    ['a public path with a line break', { publicImagePath: '/a\nb' }, /"publicImagePath"/],
+    ['a list with an empty slot', { customFields: ['a', , 'b'] }, /"customFields"/],
     ['a public path with a query', { publicVideoPath: '/v?size=l' }, /"publicVideoPath"/],
     ['two names that differ only in case', { manifestPath: 'Data.json', ledgerPath: 'data.json' }, /same file/],
     ['two names that a Mac treats as one', { manifestPath: 'Stra\u00dfe.json', ledgerPath: 'STRASSE.json' }, /same file/],

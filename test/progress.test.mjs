@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chmod, mkdir, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hashFile, writeLedger } from '../lib/hash.mjs';
+import { hashFile, readLedger, writeLedger } from '../lib/hash.mjs';
 import { readManifest, writeManifest } from '../lib/manifest.mjs';
 import { exists, useProject } from './project.mjs';
 
@@ -39,6 +39,26 @@ describe('saving progress', () => {
     expect(await readFile(project.config.manifestPath, 'utf8')).toBe('{ half an edit');
     expect(await readdir(project.config.imageDir)).toEqual([]);
     expect((await readdir(project.root)).filter((n) => n.endsWith('.lock'))).toEqual([]);
+  }, 60000);
+
+  it.each(['reportPath', 'ledgerPath'])('does not replace another file that arrived at "%s" during the run', async (key) => {
+    await drop('clip-1080p.mp4', 'a.mp4');
+    const run = intake();
+    run.catch(() => {});
+    await converting();
+    await writeFile(project.config[key], 'a file from someone else');
+    await expect(run).rejects.toThrow(/Could not save/);
+    expect(await readFile(project.config[key], 'utf8')).toBe('a file from someone else');
+  }, 60000);
+
+  it('keeps what another computer added to the ledger during the run', async () => {
+    await drop('clip-1080p.mp4', 'a.mp4');
+    const run = intake();
+    await converting();
+    writeLedger(project.config.ledgerPath, { version: 1, entries: { other: { target: 'x.mp4' } } });
+    await run;
+    const { entries } = readLedger(project.config.ledgerPath);
+    expect(Object.values(entries).map((e) => e.target).sort()).toEqual(['a.mp4', 'x.mp4']);
   }, 60000);
 
   it('refuses to start while another run holds the lock, and writes nothing', async () => {

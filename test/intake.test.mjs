@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { copyFile, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { hashFile } from '../lib/hash.mjs';
@@ -107,6 +108,16 @@ describe('runIntake', () => {
     await drop('hero-2400.jpg');
     await intake();
     expect((await items()).map((i) => i.alt)).toEqual(['Caf\u00e9', 'Image pending description']);
+  });
+
+  it('explains a manifest that is nested too deeply', async () => {
+    await writeFile(project.config.manifestPath, `{"version":1,"items":[{"x":${'['.repeat(20000)}${']'.repeat(20000)}}]}`);
+    await expect(intake()).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringContaining('manifest') });
+  });
+
+  it.skipIf(process.platform === 'win32')('ignores a pipe instead of waiting for it', async () => {
+    execFileSync('mkfifo', [join(project.from, 'a.jpg')]);
+    expect(await intake()).toMatchObject({ accepted: [], rejected: [], skipped: [] });
   });
 
   it('ignores the "._" files that macOS adds on some drives', async () => {

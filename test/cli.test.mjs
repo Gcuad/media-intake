@@ -54,6 +54,24 @@ describe('media-intake command', () => {
     expect(await readdir(join(dir, 'out'))).toEqual(['hero-2400.jpg']);
   });
 
+  it('does not let debug settings write files among the originals', async () => {
+    const drop = join(dir, 'drop');
+    await copyFile(join(FIXTURES, 'clip-short.mp4'), join(drop, 'a.mp4'));
+    await copyFile(join(FIXTURES, 'hero-2400.jpg'), join(drop, 'b.jpg'));
+    await writeFile(join(drop, 'keep.txt'), 'an original');
+    await writeFile(join(dir, 'x.mjs'), 'export default {};');
+    for (const FFREPORT of ['level=32', 'file=keep.txt']) {
+      for (const extra of [['--dry-run'], []]) {
+        const r = spawnSync(process.execPath, [BIN, '--from=.', '--config=../x.mjs', ...extra], {
+          cwd: drop, encoding: 'utf8', env: { ...process.env, FFREPORT, VIPS_PROFILE: '1' },
+        });
+        expect(r.status).toBe(0);
+      }
+    }
+    expect((await readdir(drop)).sort()).toEqual(['a.mp4', 'b.jpg', 'keep.txt']);
+    expect(await readFile(join(drop, 'keep.txt'), 'utf8')).toBe('an original');
+  }, 60000);
+
   it('exits 1 when a file was rejected', async () => {
     await copyFile(join(FIXTURES, 'tiny-320.jpg'), join(dir, 'drop', 'tiny-320.jpg'));
     expect(cli(['--from=drop', '--dry-run']).status).toBe(1);

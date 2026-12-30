@@ -65,6 +65,30 @@ describe('never replacing a published file', () => {
     expect(new Set(files).size).toBe(2);
   });
 
+  it.each([
+    ['/media', '/media/.'], ['https://cdn.example.com/i', 'https://CDN.example.com:443/i'], ['/my images', '/my%20images'],
+  ])('sees that %s and %s are one address', async (before, after) => {
+    project.configure({ publicImagePath: before });
+    await drop('hero-2400.jpg', 'a.jpg');
+    await intake();
+    await rm(join(project.config.imageDir, 'a.jpg'));
+    project.configure({ publicImagePath: after });
+    await drop('gallery-1600.jpg', 'a.jpg');
+    await intake();
+    const urls = (await items()).map((i) => new URL(i.file, 'https://example.com').href);
+    expect(new Set(urls).size).toBe(2);
+  });
+
+  it('does not mistake a full address for a path on the same site', async () => {
+    project.configure({ publicImagePath: 'https://example.com/videos' });
+    await expect(intake()).resolves.toBeTruthy();
+  });
+
+  it('does not take two similar folder names for one folder', async () => {
+    project.configure({ imageDir: 'images', videoDir: '\u0131mages', publicVideoPath: '/images' });
+    await expect(intake({ dryRun: true })).rejects.toThrow(/"imageDir" and "videoDir"/);
+  });
+
   it.each(['reportPath', 'manifestPath', 'ledgerPath'])('refuses a "%s" that is named like a photo or video', async (key) => {
     const untouched = await seed(project.config.imageDir, 'a.jpg');
     project.configure({ [key]: 'public/images/a.jpg' });

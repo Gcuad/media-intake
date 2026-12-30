@@ -113,6 +113,11 @@ describe('protecting the originals', () => {
     });
   });
 
+  it.skipIf(process.platform === 'win32').each(['reportPath', 'manifestPath', 'ledgerPath'])('refuses a device as "%s"', async (key) => {
+    project.configure({ [key]: '/dev/null' });
+    await expect(intake({ dryRun: true })).rejects.toThrow(new RegExp(`"${key}".*not a regular file`));
+  });
+
   it.skipIf(process.platform === 'win32')('refuses a report that is a link to a photo or video', async () => {
     const photo = join(project.root, 'portrait.JPG');
     await writeFile(photo, 'a photo');
@@ -124,13 +129,13 @@ describe('protecting the originals', () => {
   it('replaces an earlier report, but no other file, whatever its type', async () => {
     await drop('hero-2400.jpg');
     const path = project.config.reportPath;
-    for (const content of [Buffer.from('II*\0 a TIFF photo'), Buffer.from('# My own notes\n')]) {
+    for (const content of [Buffer.from('II*\0 a TIFF photo'), Buffer.from('# My own notes\n'), Buffer.from('# Media intake report for May\nnotes')]) {
       await writeFile(path, content);
       for (const dryRun of [true, false]) await expect(intake({ dryRun })).rejects.toThrow(/"reportPath".*not a report/);
       expect(await readFile(path)).toEqual(content);
       expect(existsSync(project.config.imageDir)).toBe(false);
     }
-    for (const content of ['', '\ufeff# Media intake report\r\n\r\nedited']) {
+    for (const content of ['', '# Media intake report', '\ufeff# Media intake report\r\n\r\nedited']) {
       await writeFile(path, content);
       await intake();
       expect(await readFile(path, 'utf8')).toMatch(/^# Media intake report\n/);
