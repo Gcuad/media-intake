@@ -164,6 +164,7 @@ describe('saving progress', () => {
 
   it.each([
     ['manifestPath', 'imageDir', 'hero-2400.jpg', 'file'], ['manifestPath', 'imageDir', 'hero-2400.jpg', 'folder'],
+    ['manifestPath', 'imageDir', 'hero-2400.jpg', 'content'], ['ledgerPath', 'videoDir', 'clip-short.mp4', 'content'],
     ['ledgerPath', 'videoDir', 'clip-short.mp4', 'file'], ['ledgerPath', 'videoDir', 'clip-short.mp4', 'folder'],
   ])('when "%s" cannot be saved, removes from "%s" only its own %s (replaced %s)', async (key, dirKey, fixture, replaced) => {
     await drop(fixture);
@@ -172,7 +173,7 @@ describe('saving progress', () => {
       if (replaced === 'folder') {
         renameSync(dir, `${dir}-before`);
         mkdirSync(dir);
-      } else unlinkSync(join(dir, fixture));
+      } else if (replaced === 'file') unlinkSync(join(dir, fixture));
       writeFileSync(join(dir, fixture), 'someone else');
       writeFileSync(project.config[key], 'an edit');
     };

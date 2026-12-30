@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  chmodSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync,
+  chmodSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync,
+  truncateSync, unlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,17 @@ beforeEach(() => {
   writeFileSync(at('new2'), 'new 2');
 });
 
+const both = () => [{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }];
+
+// Does something after "a" is published and before "b" is.
+const betweenFiles = (act) => {
+  const link = linkSync.getMockImplementation();
+  linkSync.mockImplementation((from, to) => {
+    if (to === at('b')) act();
+    return link(from, to);
+  });
+};
+
 // exFAT drives and some network folders have no hard links.
 const noHardLinks = () => linkSync.mockImplementation(() => {
   throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
@@ -31,29 +43,43 @@ describe.each([['with hard links', () => {}], ['without hard links', noHardLinks
   });
 
   it('publishes every file', () => {
-    expect(publishAll([{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }])).toBe(true);
+    const undo = publishAll(both());
     expect([readFileSync(at('a'), 'utf8'), readFileSync(at('b'), 'utf8')]).toEqual(['new 1', 'new 2']);
+    undo();
+    expect(readdirSync(dir).sort()).toEqual(['new1', 'new2']);
   });
 
   it('publishes none when a later name is taken, and leaves the taken file alone', () => {
     writeFileSync(at('b'), 'published');
-    expect(publishAll([{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }])).toBe(false);
+    expect(publishAll(both())).toBe(false);
     expect(existsSync(at('a'))).toBe(false);
     expect(readFileSync(at('b'), 'utf8')).toBe('published');
   });
 
-  it('leaves a file alone that took the place of one it had just published', () => {
+  // With hard links, writing into the published file also changes the temp file.
+  it.each([
+    ['replaced', 'someone else', () => unlinkSync(at('a'))],
+    ['overwritten', 'someone else', () => {}],
+    ['overwritten with the same size', 'other', () => {}],
+  ])('leaves a file alone that was %s right after publishing', (_how, text, prepareFile) => {
     writeFileSync(at('b'), 'published');
-    const link = linkSync.getMockImplementation();
-    linkSync.mockImplementation((from, to) => {
-      if (to === at('b')) {
-        unlinkSync(at('a'));
-        writeFileSync(at('a'), 'someone else');
-      }
-      return link(from, to);
+    betweenFiles(() => {
+      prepareFile();
+      writeFileSync(at('a'), text);
+      utimesSync(at('a'), 1, 1); // some drives keep the time in steps of seconds
     });
-    expect(publishAll([{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }])).toBe(false);
-    expect(readFileSync(at('a'), 'utf8')).toBe('someone else');
+    expect(publishAll(both())).toBe(false);
+    expect(readFileSync(at('a'), 'utf8')).toBe(text);
+  });
+
+  it.skipIf(process.platform === 'win32')('leaves a link alone that took the place of a published file', () => {
+    writeFileSync(at('b'), 'published');
+    betweenFiles(() => {
+      renameSync(at('a'), at('moved'));
+      symlinkSync(at('moved'), at('a'));
+    });
+    expect(publishAll(both())).toBe(false);
+    expect(readdirSync(dir)).toContain('a');
   });
 
   it('writeAtomic creates a file that was not there, but only if it still is not', () => {
@@ -67,6 +93,26 @@ describe.each([['with hard links', () => {}], ['without hard links', noHardLinks
     symlinkSync(at('elsewhere'), at('a'));
     expect(publishAll([{ from: at('new1'), to: at('a') }])).toBe(false);
     expect(existsSync(at('elsewhere'))).toBe(false);
+  });
+});
+
+describe('taking back a published file', () => {
+  beforeEach(async () => { linkSync.mockImplementation((await vi.importActual('node:fs')).linkSync); });
+
+  it('leaves another file alone even if it has the same size and time', () => {
+    utimesSync(at('new1'), 1, 1);
+    const undo = publishAll([{ from: at('new1'), to: at('a') }]);
+    writeFileSync(at('other'), 'other');
+    utimesSync(at('other'), 1, 1);
+    renameSync(at('other'), at('a'));
+    undo();
+    expect(readFileSync(at('a'), 'utf8')).toBe('other');
+  });
+
+  it.skipIf(process.platform === 'win32')('works for a file over 2 GiB', () => {
+    truncateSync(at('new1'), 2 ** 31 + 1);
+    publishAll([{ from: at('new1'), to: at('a') }])();
+    expect(existsSync(at('a'))).toBe(false);
   });
 });
 
