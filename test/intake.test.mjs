@@ -234,6 +234,15 @@ describe('runIntake', () => {
     expect(video).toMatch(/export it as an MP4/);
   });
 
+  it('asks to check a photo that it had to read less strictly', async () => {
+    const jpeg = await readFile(join(FIXTURES, 'gallery-1600.jpg'));
+    const scan = jpeg.indexOf(Buffer.from([0xff, 0xda]));
+    const end = scan + 2 + jpeg.readUInt16BE(scan + 2);
+    await writeFile(join(project.from, 'odd.jpg'), jpeg.fill(0, end - 3, end));
+    await intake();
+    expect(await readFile(project.config.reportPath, 'utf8')).toMatch(/`odd\.jpg`.*damage/);
+  });
+
   it('says that the poster of an HDR video can look wrong', async () => {
     await drop('clip-hdr.mp4');
     await drop('clip-short.mp4');

@@ -17,6 +17,12 @@ describe('renderReport', () => {
     expect(out).toMatch(/alt/);
   });
 
+  it('asks to check a photo for damage only if the tool could not do so', () => {
+    const photo = { file: 'a.jpg', target: 'a.jpg', slot: 'hero' };
+    expect(report({ accepted: [{ ...photo, lenient: true }] })).toMatch(/`a\.jpg` \(hero\)\..*damage/);
+    expect(report({ accepted: [photo] })).not.toMatch(/damage/);
+  });
+
   it('lists the allowed categories only when some are configured', () => {
     const result = { accepted: [{ file: 'a.png', target: 'a.jpg', slot: 'hero' }] };
     expect(report(result)).toContain('food, interior');

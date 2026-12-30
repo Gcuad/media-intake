@@ -87,7 +87,7 @@ describe('normalizeImage', () => {
     jpeg.fill(0, at, at + 3);
     const path = join(dir, 'odd-scan.jpg');
     await writeFile(path, jpeg);
-    expect(await normalizeImage(path, join(dir, 'odd-scan-out.jpg'))).toMatchObject({ width: 1600, height: 1200 });
+    expect(await normalizeImage(path, join(dir, 'odd-scan-out.jpg'))).toMatchObject({ width: 1600, height: 1200, lenient: true });
     await writeFile(path, jpeg.subarray(0, jpeg.length / 2));
     await expect(normalizeImage(path, join(dir, 'odd-scan-cut.jpg'))).rejects.toThrow();
   });

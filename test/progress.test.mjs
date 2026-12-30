@@ -311,12 +311,13 @@ describe('saving progress', () => {
     expect(await exists(`${project.config.manifestPath}.lock`)).toBe(false);
   });
 
-  it.skipIf(process.platform === 'win32')('stops, instead of rejecting good files, when the disk is full', async () => {
+  // ffmpeg 4.4 can report success although it could not write everything.
+  it.skipIf(process.platform === 'win32').each([0, 1])('stops, instead of rejecting good files, when the disk is full (exit code %s)', async (code) => {
     const bin = join(project.root, 'bin');
     await mkdir(bin);
     await writeFile(join(bin, 'ffprobe'), `#!/bin/sh\necho '{"streams":[{}],"format":{"format_name":"mov"}}'\n`, { mode: 0o755 });
     await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\n[ "$1" = -version ] && exit\n' +
-      'echo "Could not write header: No space left on device" >&2\necho "Nothing was written" >&2\nexit 1\n', { mode: 0o755 });
+      'echo "Could not write header: No space left on device" >&2\necho "Nothing was written" >&2\n' + `exit ${code}\n`, { mode: 0o755 });
     await drop('clip-short.mp4');
     vi.stubEnv('PATH', bin);
     try {
@@ -324,6 +325,19 @@ describe('saving progress', () => {
     } finally { vi.unstubAllEnvs(); }
     expect(await exists(project.config.reportPath)).toBe(false);
   });
+
+  it('publishes nothing of a video when the disk is too full for its poster', async () => {
+    await drop('clip-short.mp4');
+    const { writeFileSync: write } = await vi.importActual('node:fs');
+    writeFileSync.mockImplementation((to, data, ...rest) => {
+      if (!String(to).endsWith('.jpg')) return write(to, data, ...rest);
+      write(to, data.subarray(0, data.length / 2));
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    });
+    try { await expect(intake()).rejects.toThrow(/disk is full/); } finally { writeFileSync.mockImplementation(write); }
+    expect(await readdir(project.config.videoDir)).toEqual([]);
+    expect(await intake()).toMatchObject({ videos: [{ file: 'clip-short.mp4' }] });
+  }, 60000);
 
   it('refuses to start while another run holds the lock, and writes nothing', async () => {
     await drop('hero-2400.jpg');

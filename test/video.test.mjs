@@ -240,14 +240,21 @@ describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
 
   it('does not accept an empty poster', async () => {
     const out = join(dir, 'empty.jpg');
-    await withTool('for last; do :; done; : > "$last"', () =>
+    await withTool('exit 0', () =>
       expect(extractPoster('x.mp4', out)).rejects.toThrow(/poster/));
     await expect(access(out)).rejects.toThrow();
   });
 
+  it('does not let ffmpeg write the poster, because version 4.4 hides a full disk', async () => {
+    const out = join(dir, 'whole.jpg');
+    await withTool('for last; do :; done; case "$last" in *.jpg) echo half > "$last";; *) printf whole;; esac', () =>
+      extractPoster('x.mp4', out));
+    expect(await readFile(out, 'utf8')).toBe('whole');
+  });
+
   it('does not accept a poster that ffmpeg failed to finish', async () => {
     const out = join(dir, 'partial.jpg');
-    await withTool('for last; do :; done; echo partial > "$last"; exit 1', () =>
+    await withTool('echo partial; exit 1', () =>
       expect(extractPoster('x.mp4', out)).rejects.toThrow(/ffmpeg failed/));
     await expect(access(out)).rejects.toThrow();
   });
