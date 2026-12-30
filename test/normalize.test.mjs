@@ -32,7 +32,7 @@ describe('readDimensions on HEIC', () => {
   // can write this format, so it is the one fixture that is committed.
   it('says how to fix it instead of passing the dry run and failing later', async () => {
     await expect(readDimensions(fileURLToPath(new URL('./fixtures/sample.heic', import.meta.url))))
-      .rejects.toThrow(/HEIC.*export.*JPEG/i);
+      .rejects.toThrow(/HEIC.*export.*JPEG with a new name/i);
   });
 });
 

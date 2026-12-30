@@ -59,11 +59,13 @@ describe('renderReport', () => {
   // Deleting the entry of a photo also deletes the text that a person wrote in it.
   it('gives steps to publish a file again that keep what a person made', () => {
     const out = report({ missing: [{ file: 'a.jpg', reason: 'gone', hash: `sha256:0123456789abcdef${'0'.repeat(48)}` }] });
-    const steps = [/keep the original/i, /save a copy of the text/i, /delete the entry/i, /move aside/i, /put (the|your) text back/i];
+    const steps = [/keep the original/i, /save a copy of that entry.*text/i, /delete the entry/i, /move aside/i, /put (the|your) text back/i];
     const found = steps.map((step) => out.search(step));
     expect(found).not.toContain(-1);
     expect(found).toEqual(found.toSorted((x, y) => x - y));
     expect(out).not.toMatch(/delete what is left/i);
+    expect(out).toMatch(/unless another photo or video uses them/);
+    expect(out).toMatch(/rejected.*put back the files.*and the entry/i);
     // Two files can have had the same name, so the name does not say which entry it is.
     expect(out).toMatch(/- `a\.jpg` \(code `0123456789ab`\): gone/);
   });
@@ -72,6 +74,7 @@ describe('renderReport', () => {
     const out = report({ ignored: ['day 2/'] });
     expect(out).toMatch(/--from/);
     expect(out).not.toMatch(/\bmove\b/i);
+    expect(out).toMatch(/export a copy .* with a new name/);
   });
 
   it('says how many earlier photos still have the placeholder', () => {

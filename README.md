@@ -130,13 +130,14 @@ To publish it again, keep the original and follow these steps. The report shows 
 code for each of these files. Search for the code, not for the name, because
 another file can have the same name.
 
-1. If the code is in the manifest, save a copy of the text that you wrote in that
-   entry. Then delete the entry.
-2. Delete the entry with the code in `.media-intake-ledger.json`.
+1. If the code is in the manifest, save a copy of that entry, because it holds
+   the text that you wrote. Then delete the entry.
+2. Delete the entry with the code in `.media-intake-ledger.json`, if there is one.
 3. Move aside what is left of its published files, such as a video without its
-   poster, unless another photo uses them now.
+   poster, unless another photo or video uses them now.
 4. Run the same command again. Then put your text back in the new entry, and any
-   poster that you made by hand.
+   poster that you made by hand. If the file is rejected instead, put back the
+   files that you moved aside and the entry that you saved.
 
 ## Configuration
 
@@ -189,7 +190,8 @@ the tool, so only use one you trust.
   metadata**. The tool refuses to write into the intake folder. Do not publish
   that folder.
 - **File names:** kept. They appear in output names, the manifest, the ledger
-  and the report, so rename `jane-doe-home.jpg` before a run if that matters.
+  and the report, so check the names before a run. If
+  `jane-doe-home.jpg` should not show, give it a name that no other file has.
 - **What is visible:** untouched. Faces, number plates and street signs stay.
 - **Network:** nothing is uploaded. All work happens on your computer.
 
@@ -197,7 +199,7 @@ the tool, so only use one you trust.
 
 - **HEIC (iPhone) photos** are rejected with a clear message, because the
   standard build of [sharp](https://sharp.pixelplumbing.com) cannot decode them.
-  Export them as JPEG first.
+  Export them as JPEG with a new name first.
 - It reads `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`, `.heic`, `.mp4`, `.mov`,
   `.m4v` and `.webm`. Other files **and subfolders** are not processed. The
   report lists them under "Ignored".
