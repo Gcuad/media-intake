@@ -72,9 +72,11 @@ describe('runIntake', () => {
   it('skips a byte-identical duplicate within a single run', async () => {
     await drop('dupe-a.jpg');
     await drop('dupe-b.jpg');
+    const expected = [{ file: 'dupe-b.jpg', reason: 'duplicate of another file in this folder' }];
+    expect((await intake({ dryRun: true })).skipped).toEqual(expected);
     const r = await intake();
     expect(r.accepted).toHaveLength(1);
-    expect(r.skipped).toHaveLength(1);
+    expect(r.skipped).toEqual(expected);
   });
 
   it('skips a file recorded in the manifest even if the ledger is missing', async () => {
