@@ -109,6 +109,15 @@ describe('taking back a published file', () => {
     expect(readFileSync(at('a'), 'utf8')).toBe('other');
   });
 
+  it('leaves a file alone that has another size, even with the same time', () => {
+    utimesSync(at('new1'), 1, 1);
+    const undo = publishAll([{ from: at('new1'), to: at('a') }]);
+    writeFileSync(at('a'), 'someone else');
+    utimesSync(at('a'), 1, 1);
+    undo();
+    expect(readFileSync(at('a'), 'utf8')).toBe('someone else');
+  });
+
   it.skipIf(process.platform === 'win32')('works for a file over 2 GiB', () => {
     truncateSync(at('new1'), 2 ** 31 + 1);
     publishAll([{ from: at('new1'), to: at('a') }])();

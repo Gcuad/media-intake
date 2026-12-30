@@ -162,6 +162,32 @@ describe('saving progress', () => {
     expect(await readFile(path, 'utf8')).toBe(before);
   }, 60000);
 
+  it.each([['at the start of the run', true], ['earlier in the run', false]])(
+    'stops when the manifest it saw %s is gone, instead of starting a new one', async (_when, existing) => {
+      if (existing) {
+        await drop('gallery-1600.jpg', 'old.jpg');
+        await intake();
+      }
+      await drop('hero-2400.jpg', 'a.jpg');
+      if (!existing) await drop('gallery-1600.jpg', 'b.jpg');
+      const { manifestPath, imageDir } = project.config;
+      // Without an earlier manifest, the one for a.jpg goes missing while b.jpg is converted.
+      const { signal } = new AbortController();
+      let lost;
+      signal.throwIfAborted = () => {
+        if (lost || !existsSync(manifestPath) || !readdirSync(imageDir).some((n) => n.endsWith('.tmp.jpg'))) return;
+        lost = readFileSync(manifestPath, 'utf8');
+        unlinkSync(manifestPath);
+      };
+      await expect(intake({ signal })).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringContaining('manifest') });
+      expect(await exists(manifestPath)).toBe(false);
+      expect(await readdir(imageDir)).toEqual([existing ? 'old.jpg' : 'a.jpg']);
+      // Nothing was recorded for the unfinished photo, so putting the file back is enough.
+      await writeFile(manifestPath, lost);
+      await intake();
+      expect(await items()).toHaveLength(2);
+    });
+
   it.each([
     ['manifestPath', 'imageDir', 'hero-2400.jpg', 'file'], ['manifestPath', 'imageDir', 'hero-2400.jpg', 'folder'],
     ['manifestPath', 'imageDir', 'hero-2400.jpg', 'content'], ['ledgerPath', 'videoDir', 'clip-short.mp4', 'content'],
