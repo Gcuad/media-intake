@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireLock, publishAll, writeAtomic } from '../lib/files.mjs';
@@ -38,6 +40,20 @@ describe.each([['with hard links', () => {}], ['without hard links', noHardLinks
     expect(publishAll([{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }])).toBe(false);
     expect(existsSync(at('a'))).toBe(false);
     expect(readFileSync(at('b'), 'utf8')).toBe('published');
+  });
+
+  it('leaves a file alone that took the place of one it had just published', () => {
+    writeFileSync(at('b'), 'published');
+    const link = linkSync.getMockImplementation();
+    linkSync.mockImplementation((from, to) => {
+      if (to === at('b')) {
+        unlinkSync(at('a'));
+        writeFileSync(at('a'), 'someone else');
+      }
+      return link(from, to);
+    });
+    expect(publishAll([{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }])).toBe(false);
+    expect(readFileSync(at('a'), 'utf8')).toBe('someone else');
   });
 
   it('writeAtomic creates a file that was not there, but only if it still is not', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  appendFileSync, chmodSync, createReadStream, existsSync, linkSync, lstatSync, readdirSync, statSync, symlinkSync,
-  truncateSync, writeFileSync,
+  appendFileSync, chmodSync, createReadStream, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
+  renameSync, statSync, symlinkSync, truncateSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -11,7 +11,7 @@ import { exists, useProject } from './project.mjs';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
-  const names = ['createReadStream', 'linkSync', 'statSync', 'writeFileSync'];
+  const names = ['createReadStream', 'linkSync', 'openSync', 'readFileSync', 'statSync', 'writeFileSync'];
   return { ...actual, ...Object.fromEntries(names.map((name) => [name, vi.fn(actual[name])])) };
 });
 
@@ -136,6 +136,56 @@ describe('saving progress', () => {
     expect(result.rejected).toEqual([{ file: a, reason: expect.stringMatching(/changed.*run again/) }]);
     expect(result.accepted.map((x) => x.file)).toEqual([b]);
   }, 60000);
+
+  // The first read is at the start of the run, the second one just before saving.
+  it.each([
+    ['manifestPath', readFileSync, 'readFileSync', 'hero-2400.jpg'],
+    ['ledgerPath', readFileSync, 'readFileSync', 'clip-short.mp4'],
+    ['reportPath', openSync, 'openSync', 'hero-2400.jpg'],
+  ])('does not treat a "%s" that is missing for a moment as empty', async (key, mock, name, fixture) => {
+    await drop('gallery-1600.jpg', 'old.jpg');
+    await intake();
+    await drop(fixture);
+    const path = project.config[key];
+    const before = await readFile(path, 'utf8');
+    const { [name]: read } = await vi.importActual('node:fs');
+    let reads = 0;
+    mock.mockImplementation((from, ...rest) => {
+      if (basename(String(from)) === basename(path) && ++reads === 2) {
+        throw Object.assign(new Error('ENOENT: missing for a moment'), { code: 'ENOENT' });
+      }
+      return read(from, ...rest);
+    });
+    try {
+      await expect(intake()).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringContaining('ENOENT') });
+    } finally { mock.mockImplementation(read); }
+    expect(await readFile(path, 'utf8')).toBe(before);
+  }, 60000);
+
+  it.each([
+    ['manifestPath', 'imageDir', 'hero-2400.jpg', 'file'], ['manifestPath', 'imageDir', 'hero-2400.jpg', 'folder'],
+    ['ledgerPath', 'videoDir', 'clip-short.mp4', 'file'], ['ledgerPath', 'videoDir', 'clip-short.mp4', 'folder'],
+  ])('when "%s" cannot be saved, removes from "%s" only its own %s (replaced %s)', async (key, dirKey, fixture, replaced) => {
+    await drop(fixture);
+    const dir = project.config[dirKey];
+    const act = () => {
+      if (replaced === 'folder') {
+        renameSync(dir, `${dir}-before`);
+        mkdirSync(dir);
+      } else unlinkSync(join(dir, fixture));
+      writeFileSync(join(dir, fixture), 'someone else');
+      writeFileSync(project.config[key], 'an edit');
+    };
+    await expect(beforeSaving(project.config[key], act, intake)).rejects.toThrow(/Could not save/);
+    expect(await readFile(join(dir, fixture), 'utf8')).toBe('someone else');
+    expect(await readdir(dir)).toEqual([fixture]);
+  }, 60000);
+
+  it('puts only the first line of an error in the report, whatever the line ending', async () => {
+    await drop('hero-2400.jpg');
+    createReadStream.mockImplementationOnce(() => { throw new Error('first\r\nsecond'); });
+    expect((await intake()).rejected).toEqual([{ file: 'hero-2400.jpg', reason: 'first' }]);
+  });
 
   it('does not publish a file if it cannot tell whether that file changed', async () => {
     await drop('gallery-1600.jpg', 'a.jpg');
