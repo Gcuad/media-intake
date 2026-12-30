@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +69,27 @@ describe('normalizeImage', () => {
   it('does not keep the photo open afterwards', async () => {
     await normalizeImage(join(F, 'gallery-1600.jpg'), join(dir, 'closed.jpg'));
     expect(sharp.cache().items.current).toBe(0);
+  });
+
+  it.each([['rgb', 'srgb'], ['grey', 'b-w']])('gives transparent areas a white background (%s)', async (_label, space) => {
+    const png = await sharp({ create: { width: 20, height: 20, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .toColourspace(space).png().toBuffer();
+    const out = join(dir, `white-${space}.jpg`);
+    await normalizeImage(png, out);
+    expect((await sharp(out).stats()).channels.every((c) => c.min > 250)).toBe(true);
+  });
+
+  it('accepts a good photo with the odd scan header that some phones write', async () => {
+    const jpeg = await readFile(join(FIXTURES, 'gallery-1600.jpg'));
+    const scan = jpeg.indexOf(Buffer.from([0xff, 0xda]));
+    const at = scan + 2 + jpeg.readUInt16BE(scan + 2) - 3;
+    expect([...jpeg.subarray(at, at + 3)]).toEqual([0, 63, 0]);
+    jpeg.fill(0, at, at + 3);
+    const path = join(dir, 'odd-scan.jpg');
+    await writeFile(path, jpeg);
+    expect(await normalizeImage(path, join(dir, 'odd-scan-out.jpg'))).toMatchObject({ width: 1600, height: 1200 });
+    await writeFile(path, jpeg.subarray(0, jpeg.length / 2));
+    await expect(normalizeImage(path, join(dir, 'odd-scan-cut.jpg'))).rejects.toThrow();
   });
 
   it('converts a PNG source to JPEG', async () => {

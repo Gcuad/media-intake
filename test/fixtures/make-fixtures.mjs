@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,6 +99,28 @@ export async function setup() {
   for (const size of ['1281x721', '640x361', '320x1']) {
     await ffmpeg(...testVideo(size, 0.5), '-c:v', 'libx264', '-pix_fmt', 'yuv444p', out(`clip-${size}.mp4`));
   }
+
+  // A phone clip held upright, in the most common size, with sound.
+  await ffmpeg(
+    ...testVideo('1080x1920', 1), '-f', 'lavfi', '-i', 'sine=duration=1',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', out('clip-portrait.mp4'),
+  );
+  await ffmpeg(...testVideo('2160x3840', 0.2), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', out('clip-4k-portrait.mp4'));
+  // An upload that stopped halfway: the index at the start still promises 3 seconds.
+  await ffmpeg('-i', out('clip-1080p.mp4'), '-c', 'copy', '-movflags', '+faststart', out('clip-faststart.mp4'));
+  const whole = await readFile(out('clip-faststart.mp4'));
+  await writeFile(out('clip-cut-off.mp4'), whole.subarray(0, whole.length / 2));
+  // HD colours, the way cameras store and mark them.
+  await ffmpeg(
+    '-f', 'lavfi', '-i', 'color=c=0xDA1D1D:size=1280x720:rate=30:duration=0.5',
+    '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', out('clip-red-hd.mp4'),
+  );
+  // Marked as HDR, the way recent iPhones do. Only the mark matters here.
+  await ffmpeg(
+    ...testVideo('640x360', 0.5), '-vf', 'format=yuv420p,setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67',
+    '-c:v', 'libx264', out('clip-hdr.mp4'),
+  );
 
   const chapters = join(tempRoot, 'chapters.txt');
   await writeFile(chapters, ';FFMETADATA1\nartist=Test Artist\n' +

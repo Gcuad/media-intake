@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { copyFile, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { hashFile } from '../lib/hash.mjs';
-import { createItem, emptyManifest, readManifest, writeManifest } from '../lib/manifest.mjs';
+import { hashFile, readLedger } from '../lib/hash.mjs';
+import { emptyManifest, readManifest, writeManifest } from '../lib/manifest.mjs';
 import { renderReport } from '../lib/report.mjs';
 import { FIXTURES } from './fixtures/make-fixtures.mjs';
 import { exists, now, useProject } from './project.mjs';
@@ -115,6 +115,112 @@ describe('runIntake', () => {
     await expect(intake()).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringContaining('manifest') });
   });
 
+  describe('a file that was processed before', () => {
+    const publishAgain = /delete its entry from `\.media-intake-ledger\.json`/;
+    const expectMissing = async (reason) => {
+      const result = await intake();
+      expect(result).toMatchObject({ accepted: [], rejected: [], skipped: [] });
+      expect(result.missing).toEqual([{ file: expect.any(String), reason: expect.stringMatching(reason) }]);
+      expect(await readFile(project.config.reportPath, 'utf8')).toMatch(publishAgain);
+    };
+
+    it('is missing if the manifest no longer lists the photo', async () => {
+      await drop('gallery-1600.jpg', 'a.jpg');
+      await intake();
+      await rm(project.config.manifestPath);
+      await expectMissing(/`a\.jpg`.*manifest/);
+      const path = project.config.ledgerPath;
+      await writeFile(path, JSON.stringify({ version: 1, entries: {} }));
+      expect((await intake()).accepted).toHaveLength(1);
+    });
+
+    it('is missing if the photo itself is gone', async () => {
+      await drop('gallery-1600.jpg', 'a #1.jpg');
+      await intake();
+      await rm(join(project.config.imageDir, 'a #1.jpg'));
+      await expectMissing(/`a #1\.jpg`.*folder/);
+    });
+
+    it.each(['a.mp4', 'a-poster.jpg'])('is missing if %s is gone', async (name) => {
+      await drop('clip-short.mp4', 'a.mp4');
+      await intake();
+      await rm(join(project.config.videoDir, name));
+      await expectMissing(new RegExp(`\`${name}\`.*folder`));
+    }, 60000);
+
+    it('is found again when a person renamed the photo and its entry, also in a subfolder', async () => {
+      await drop('gallery-1600.jpg', 'a.jpg');
+      await intake();
+      await mkdir(join(project.config.imageDir, 'team'));
+      await rename(join(project.config.imageDir, 'a.jpg'), join(project.config.imageDir, 'team', 'sam b.jpg'));
+      const manifest = await readManifest(project.config.manifestPath);
+      manifest.items[0].file = '/images/team/sam%20b.jpg';
+      await writeManifest(project.config.manifestPath, manifest);
+      expect(await intake()).toMatchObject({
+        missing: [], skipped: [{ file: 'a.jpg', reason: 'already published as `team/sam b.jpg`' }],
+      });
+    });
+
+    it('is not called missing if its address is outside the image folder', async () => {
+      await drop('gallery-1600.jpg', 'a.jpg');
+      await intake();
+      project.configure({ imageDir: 'other', publicImagePath: '/other' });
+      expect(await intake()).toMatchObject({
+        missing: [], skipped: [{ file: 'a.jpg', reason: 'already published as `/images/a.jpg`' }],
+      });
+    });
+  });
+
+  it('counts the photos from earlier runs that still have the placeholder', async () => {
+    await drop('gallery-1600.jpg');
+    await intake();
+    expect((await intake()).pending).toBe(1);
+    const manifest = await readManifest(project.config.manifestPath);
+    manifest.items[0].alt = 'A yellow wall';
+    await writeManifest(project.config.manifestPath, manifest);
+    expect((await intake()).pending).toBe(0);
+  });
+
+  it('names the subfolders and other files that it ignores, but not hidden files', async () => {
+    await mkdir(join(project.from, 'more photos'));
+    for (const name of ['a.gif', 'IMG_0001', '.DS_Store', 'Thumbs.db', 'desktop.ini']) await writeFile(join(project.from, name), '');
+    expect((await intake()).ignored).toEqual(['IMG_0001', 'a.gif', 'more photos/']);
+    expect(await readFile(project.config.reportPath, 'utf8')).toContain('`more photos/`');
+  });
+
+  it('says what to do about a file that it cannot read', async () => {
+    await writeFile(join(project.from, 'broken.jpg'), 'not an image');
+    await writeFile(join(project.from, 'broken.mp4'), 'not a video');
+    const [photo, video] = (await intake()).rejected.map((r) => r.reason);
+    expect(photo).toMatch(/export it as a JPEG/);
+    expect(video).toMatch(/export it as an MP4/);
+  });
+
+  it('says that the poster of an HDR video can look wrong', async () => {
+    await drop('clip-hdr.mp4');
+    await drop('clip-short.mp4');
+    const { videos } = await intake();
+    expect(videos.map((v) => v.hdr)).toEqual([true, undefined]);
+    expect(await readFile(project.config.reportPath, 'utf8')).toMatch(/clip-hdr\.mp4.*HDR.*poster/);
+  }, 60000);
+
+  it('tells which file it is working on', async () => {
+    await drop('hero-2400.jpg', 'a.jpg');
+    await drop('tiny-320.jpg', 'b.jpg');
+    const seen = [];
+    await intake({ onFile: (...args) => seen.push(args) });
+    expect(seen).toEqual([['a.jpg', 1, 2], ['b.jpg', 2, 2]]);
+  });
+
+  it('uses the local date', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 23, 30) });
+    try {
+      await drop('gallery-1600.jpg');
+      await intake({ now: undefined });
+    } finally { vi.useRealTimers(); }
+    expect((await items())[0].addedAt).toBe('2026-01-15');
+  });
+
   it.skipIf(process.platform === 'win32')('ignores a pipe instead of waiting for it', async () => {
     execFileSync('mkfifo', [join(project.from, 'a.jpg')]);
     expect(await intake()).toMatchObject({ accepted: [], rejected: [], skipped: [] });
@@ -185,12 +291,8 @@ describe('runIntake', () => {
 
   it('skips a file recorded in the manifest even if the ledger is missing', async () => {
     await drop('hero-2400.jpg');
-    const manifest = emptyManifest();
-    manifest.items.push(createItem({
-      file: '/images/hero-2400.jpg', slot: 'hero', alt: 'x', width: 2400, height: 1600,
-      hash: await hashFile(join(FIXTURES, 'hero-2400.jpg')), addedAt: now, small: false,
-    }));
-    await writeManifest(project.config.manifestPath, manifest);
+    await intake();
+    await rm(project.config.ledgerPath);
     const r = await intake();
     expect(r.skipped).toHaveLength(1);
     expect(await items()).toHaveLength(1);
@@ -262,6 +364,9 @@ describe('runIntake', () => {
     expect(r.videos).toEqual([{
       file: 'clip-short.mp4', destination: '/videos/clip-short.mp4', poster: '/videos/clip-short-poster.jpg',
     }]);
+    expect(readLedger(project.config.ledgerPath).entries).toEqual({
+      [await hashFile(join(FIXTURES, 'clip-short.mp4'))]: { source: 'clip-short.mp4', target: 'clip-short.mp4', addedAt: now },
+    });
     expect((await readdir(project.config.videoDir)).sort()).toEqual(['clip-short-poster.jpg', 'clip-short.mp4']);
     expect(await items()).toEqual([]);
   }, 60000);
@@ -281,9 +386,9 @@ describe('missing ffmpeg', () => {
     try { return await fn(); } finally { vi.unstubAllEnvs(); }
   };
 
-  it('stops before writing anything when the folder has a video or a BMP', async () => {
+  it.each(['clip-short.mp4', 'wide.bmp'])('stops before writing anything when the folder has %s', async (name) => {
     await drop('hero-2400.jpg');
-    await drop('wide.bmp');
+    await drop(name);
     await withoutFfmpeg(() => expect(intake()).rejects.toThrow(/ffmpeg/));
     expect(await exists(project.config.imageDir)).toBe(false);
   });

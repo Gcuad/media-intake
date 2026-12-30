@@ -6,7 +6,7 @@ import { manifestName, renderReport } from '../lib/report.mjs';
 const config = resolveConfig({
   manifestPath: 'content/media.json', reportPath: 'report.md', categories: ['food', 'interior'],
 }, process.cwd());
-const empty = { accepted: [], rejected: [], skipped: [], small: [], videos: [], dryRun: false };
+const empty = { accepted: [], rejected: [], skipped: [], small: [], videos: [], missing: [], ignored: [], pending: 0, dryRun: false };
 const report = (result, cfg = config) => renderReport({ ...empty, ...result }, cfg);
 
 describe('renderReport', () => {
@@ -42,6 +42,18 @@ describe('renderReport', () => {
     expect(out).toContain('/videos/clip.mp4');
     expect(out).toContain('/videos/clip-poster.jpg');
     expect(out).toMatch(/not in the manifest/i);
+  });
+
+  it('counts every group', () => {
+    const files = (n) => Array.from({ length: n }, (_, i) => ({ file: `${i}.jpg`, target: `${i}.jpg`, reason: 'x', slot: 'hero' }));
+    const out = report({ accepted: files(1), rejected: files(2), skipped: files(3), missing: files(4), ignored: ['a', 'b', 'c', 'd', 'e'] });
+    expect(out).toMatch(/Accepted: 1\n- Rejected: 2\n- Skipped: 3\n- Missing: 4\n- Ignored: 5\n/);
+  });
+
+  it('says how many earlier photos still have the placeholder', () => {
+    expect(report({ pending: 2 })).toMatch(/2 photos from earlier runs.*Image pending description/);
+    expect(report({ pending: 1 })).toMatch(/1 photo from an earlier run/);
+    expect(report({})).not.toMatch(/earlier/);
   });
 
   it('says so when a section is empty', () => {

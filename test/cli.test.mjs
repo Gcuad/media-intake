@@ -36,6 +36,8 @@ describe('media-intake command', () => {
     ['no --from', [], /--from/],
     ['an unknown option', ['--form=x'], /--form/],
     ['a missing intake folder', ['--from=nope'], /folder not found.*nope/i],
+    ['a folder without --from', ['drop'], /--from="drop"/],
+    ['a missing folder in the home folder', ['--from=~/no such folder here'], /folder not found: (?!.*~)/i],
     ['a missing config file', ['--from=drop', '--config=nope.mjs'], /config file not found/i],
   ])('explains %s without a stack trace and exits 2', (_label, args, message) => {
     const r = cli(args);
@@ -75,6 +77,7 @@ describe('media-intake command', () => {
   it('exits 1 when a file was rejected', async () => {
     await copyFile(join(FIXTURES, 'tiny-320.jpg'), join(dir, 'drop', 'tiny-320.jpg'));
     expect(cli(['--from=drop', '--dry-run']).status).toBe(1);
+    expect(cli(['--from=drop']).status).toBe(1);
   });
 
   it.each([

@@ -1,11 +1,11 @@
 import { describe, expect, it, beforeAll, vi } from 'vitest';
-import { mkdir, mkdtemp, stat, access, readFile, writeFile, chmod } from 'node:fs/promises';
+import { mkdir, mkdtemp, stat, access, copyFile, readFile, writeFile, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
-import { probeVideo, transcodeVideo, extractPoster, VideoTooLargeError } from '../lib/video.mjs';
+import { probeVideo, transcodeVideo, extractPoster } from '../lib/video.mjs';
 import { requireFfmpeg } from '../lib/ffmpeg.mjs';
 import { FIXTURES, VIDEO_LOCATION } from './fixtures/make-fixtures.mjs';
 
@@ -48,11 +48,44 @@ describe('transcodeVideo', () => {
     expect((await stat(out)).size).toBe(r.bytes);
   }, 60000);
 
+  it.each([
+    ['clip-portrait.mp4', 1080, 1920], ['clip-4k-portrait.mp4', 1080, 1920],
+  ])('limits the shorter side of %s to 1080', async (name, width, height) => {
+    expect(await transcodeVideo(join(F, name), join(dir, `size-${name}`))).toMatchObject({ width, height });
+  }, 60000);
+
+  it('keeps the sound', async () => {
+    const out = join(dir, 'sound.mp4');
+    await transcodeVideo(join(F, 'clip-portrait.mp4'), out);
+    const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', out]);
+    expect(stdout.trim().split(/\s+/)).toEqual(['h264', 'aac']);
+  }, 60000);
+
+  it('rejects a video that was cut off, instead of publishing the first part', async () => {
+    const out = join(dir, 'cut-off.mp4');
+    await expect(transcodeVideo(join(F, 'clip-cut-off.mp4'), out)).rejects.toThrow(/3\.0 seconds.*could be read/);
+    await expect(access(out)).rejects.toThrow();
+  }, 60000);
+
+  it('accepts a whole video with a small damaged spot, as players do', async () => {
+    const bytes = await readFile(join(F, 'clip-faststart.mp4'));
+    bytes[Math.floor(bytes.length / 2)] ^= 0xff;
+    const path = join(dir, 'glitch.mp4');
+    await writeFile(path, bytes);
+    await expect(transcodeVideo(path, join(dir, 'glitch-out.mp4'))).resolves.toMatchObject({ height: 1080 });
+  }, 60000);
+
+  it('says that a picture named like a video is a picture', async () => {
+    const path = join(dir, 'photo.mp4');
+    await copyFile(join(F, 'hero-2400.jpg'), path);
+    await expect(transcodeVideo(path, join(dir, 'photo-out.mp4'))).rejects.toThrow(/picture.*rename/);
+  });
+
   it('throws and deletes the output when the ceiling is exceeded', async () => {
     const out = join(dir, 'toobig.mp4');
     await expect(
       transcodeVideo(join(F, 'clip-1080p.mp4'), out, { maxBytes: 1024 })
-    ).rejects.toThrow(VideoTooLargeError);
+    ).rejects.toThrow(/maxVideoMB/);
     await expect(access(out)).rejects.toThrow();
   }, 60000);
 
@@ -70,7 +103,7 @@ describe('transcodeVideo', () => {
     const badInput = join(dir, 'not-a-video.mp4');
     await writeFile(badInput, notVideo);
     const err = await transcodeVideo(badInput, join(dir, 'never.mp4')).catch((e) => e);
-    expect(err.message).toMatch(/^ffmpeg failed: \S/);
+    expect(err.message).toMatch(/^ffprobe failed: \S/);
     expect(err.message).not.toContain('libx264');
     expect(err.message).not.toContain(dir);
     expect(err.message).not.toContain('\n');
@@ -151,6 +184,13 @@ describe('odd frame sizes', () => {
 });
 
 describe('extractPoster', () => {
+  it('has the same colours as the video', async () => {
+    const out = join(dir, 'red.jpg');
+    await extractPoster(join(F, 'clip-red-hd.mp4'), out);
+    const { data } = await sharp(out).extract({ left: 600, top: 300, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+    [0xda, 0x1d, 0x1d].forEach((value, i) => expect(Math.abs(data[i] - value)).toBeLessThan(6));
+  }, 30000);
+
   it('writes a poster frame', async () => {
     const out = join(dir, 'poster.jpg');
     await extractPoster(join(F, 'clip-1080p.mp4'), out);
@@ -172,12 +212,21 @@ describe('extractPoster', () => {
 
 // Stand-in tools, for failures the real ffmpeg cannot be made to produce on demand.
 describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
-  const withTool = async (script, fn) => {
+  const withTool = async (script, fn, probe = `echo '{"streams":[{}],"format":{"format_name":"mov"}}'`) => {
     const bin = await mkdtemp(join(tmpdir(), 'fake-bin-'));
-    await writeFile(join(bin, 'ffmpeg'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    for (const [tool, body] of Object.entries({ ffmpeg: script, ffprobe: probe })) {
+      await writeFile(join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    }
     vi.stubEnv('PATH', `${bin}:/bin:/usr/bin`);
     try { return await fn(); } finally { vi.unstubAllEnvs(); }
   };
+
+  it('asks ffmpeg to stop soon after the size limit is passed', async () => {
+    const args = join(dir, 'args.txt');
+    await withTool(`echo "$*" > "${args}"; exit 1`, () =>
+      expect(transcodeVideo('x.mp4', join(dir, 'limited.mp4'), { maxBytes: 1024 })).rejects.toThrow());
+    expect(await readFile(args, 'utf8')).toContain(` -fs ${1024 + 1024 * 1024} `);
+  });
 
   it('does not accept an empty poster', async () => {
     const out = join(dir, 'empty.jpg');
@@ -193,15 +242,17 @@ describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
     await expect(access(out)).rejects.toThrow();
   });
 
-  it('is stopped at once when the run is stopped', async () => {
-    await withTool('exec sleep 30', async () => {
+  it.each([
+    ['converting', 'exec sleep 30', undefined], ['checking the video', 'exit 1', 'exec sleep 30'],
+  ])('is stopped at once while %s', async (_label, script, probe) => {
+    await withTool(script, async () => {
       const controller = new AbortController();
       const running = transcodeVideo('x.mp4', join(dir, 'stopped.mp4'), { signal: controller.signal });
       setTimeout(() => controller.abort(new Error('stopped')), 200);
       const started = Date.now();
       await expect(running).rejects.toThrow('stopped');
       expect(Date.now() - started).toBeLessThan(5000);
-    });
+    }, probe);
   }, 40000);
 
   it('reports an installed but broken ffmpeg as a setup problem', async () => {

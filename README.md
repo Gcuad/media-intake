@@ -11,9 +11,10 @@ originals.
 For each file it:
 
 - converts photos to JPEG, turned the right way up
-- converts videos to MP4 (H.264, 1080p at most) and saves a poster image
+- converts videos to MP4 (H.264, 1080p at most, also when upright) and saves a poster image
 - removes metadata, including GPS location
-- skips duplicates and anything it has already processed
+- skips duplicates and anything it has already processed, and tells you if one of
+  those files has gone missing since
 - rejects photos too small for the web, and videos that are still too large
 - records each photo in a JSON manifest and writes a report for you to review
 
@@ -118,6 +119,16 @@ again under a second name.
 If two configs share a ledger or an output folder but not a manifest, do not run
 them at the same time.
 
+### Publishing a file again
+
+A file that was processed once is not published again, even if you delete the
+result, because you may have removed it on purpose. The report then lists it
+under "Processed before, but missing now".
+
+To publish it again, delete its entry from `.media-intake-ledger.json`: search
+for the file name. If the manifest still has an entry for that photo, copy your
+text and delete that entry too. Then run the same command again.
+
 ## Configuration
 
 Everything is optional. To change a default, create `media-intake.config.mjs`:
@@ -146,8 +157,11 @@ export default {
 | `thresholds.minWidth` | `900` | Photos narrower than this are rejected |
 | `thresholds.smallWidth` | `1400` | Accepted photos narrower than this are marked `small` |
 | `thresholds.heroWidth` | `2000` | Photos at least this wide get the `hero` slot; others get `gallery` |
-| `placeholderAlt` | `Image pending description` | Alt text until a person writes the real one |
+| `placeholderAlt` | `Image pending description` | Alt text until a person writes the real one. The report counts the photos that still have it. |
 | `maxVideoMB` | `8` | Converted videos larger than this are rejected |
+
+Changing a public path or folder affects new files only. Files that are already
+published, and their entries in the manifest, stay as they are.
 
 If `publicImagePath` and `publicVideoPath` are the same, `imageDir` and
 `videoDir` must be the same too.
@@ -176,12 +190,14 @@ the tool, so only use one you trust.
   standard build of [sharp](https://sharp.pixelplumbing.com) cannot decode them.
   Export them as JPEG first.
 - It reads `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`, `.heic`, `.mp4`, `.mov`,
-  `.m4v` and `.webm`. Other files **and subfolders** are ignored and are not
-  listed in the report.
-- Photos always become JPEG, so transparent areas are lost.
+  `.m4v` and `.webm`. Other files **and subfolders** are not processed. The
+  report lists them under "Ignored".
+- Photos always become JPEG, so transparent areas turn white.
 - Photos keep their full pixel size. The tool does not create thumbnails.
 - Videos are listed in the report but not in the manifest. Later reports show
   the file name of an earlier video under "Skipped".
+- Posters of HDR videos, which many phones record, can look grey. The report marks
+  them, so you can replace the poster by hand.
 - Only byte-identical files count as duplicates.
 - If one folder is mounted in two places, for example a network share with two
   names, the tool cannot always tell that it is the same folder. Keep your

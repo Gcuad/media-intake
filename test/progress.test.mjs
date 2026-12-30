@@ -121,7 +121,7 @@ describe('saving progress', () => {
 
   // A file that is still being copied often cannot be converted at all.
   it.each([
-    ['clip-1080p.mp4', false], ['wide.bmp', false], ['hero-2400.jpg', false], ['hero-2400.jpg', true],
+    ['clip-1080p.mp4', false], ['wide.bmp', false], ['hero-2400.jpg', false], ['hero-2400.jpg', true], ['clip-1080p.mp4', true],
   ])('says that %s changed, not that it is damaged (dry run: %s)', async (fixture, dryRun) => {
     const [a, b] = ['a', 'b'].map((n) => `${n}.${fixture.split('.')[1]}`);
     await drop(fixture, a);
@@ -136,6 +136,19 @@ describe('saving progress', () => {
     expect(result.rejected).toEqual([{ file: a, reason: expect.stringMatching(/changed.*run again/) }]);
     expect(result.accepted.map((x) => x.file)).toEqual([b]);
   }, 60000);
+
+  it('does not skip a file as a duplicate if it was replaced while it was being read', async () => {
+    await drop('gallery-1600.jpg', 'a.jpg');
+    await drop('gallery-1600.jpg', 'b.jpg');
+    const { createReadStream: open } = await vi.importActual('node:fs');
+    createReadStream.mockImplementation((path, ...rest) => {
+      const stream = open(path, ...rest);
+      return basename(path) === 'b.jpg' ? stream.once('end', () => appendFileSync(path, 'new')) : stream;
+    });
+    let result;
+    try { result = await intake(); } finally { createReadStream.mockImplementation(open); }
+    expect(result).toMatchObject({ skipped: [], rejected: [{ file: 'b.jpg', reason: expect.stringMatching(/changed/) }] });
+  });
 
   // The first read is at the start of the run, the second one just before saving.
   it.each([
@@ -211,7 +224,7 @@ describe('saving progress', () => {
   it('puts only the first line of an error in the report, whatever the line ending', async () => {
     await drop('hero-2400.jpg');
     createReadStream.mockImplementationOnce(() => { throw new Error('first\r\nsecond'); });
-    expect((await intake()).rejected).toEqual([{ file: 'hero-2400.jpg', reason: 'first' }]);
+    expect((await intake()).rejected).toEqual([{ file: 'hero-2400.jpg', reason: expect.stringMatching(/^first\. If it opens[^\r\n]*$/) }]);
   });
 
   it('does not publish a file if it cannot tell whether that file changed', async () => {
@@ -416,6 +429,15 @@ describe('saving progress', () => {
       expect(result.skipped.map((x) => x.file)).toEqual([b]);
       expect(Object.values(readLedger(project.config.ledgerPath).entries).map((e) => e.source)).toEqual([a]);
     }, 60000);
+
+    it.each(['imageDir', 'videoDir'])('stops before converting anything if "%s" is read-only', async (key) => {
+      await drop('hero-2400.jpg');
+      await mkdir(project.config[key], { recursive: true });
+      await locked(project.config[key], () => expect(intake()).rejects.toMatchObject({
+        name: 'IntakeError', message: expect.stringContaining(`"${key}"`),
+      }));
+      expect(await exists(project.config.manifestPath)).toBe(false);
+    });
 
     it('keeps finished work when only the report cannot be saved', async () => {
       await mkdir(join(project.root, 'reports'));

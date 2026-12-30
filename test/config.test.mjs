@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig, resolveConfig } from '../lib/config.mjs';
@@ -63,6 +63,7 @@ describe('resolveConfig', () => {
     ['a public path that ends with a space', { publicVideoPath: '/videos ' }, /"publicVideoPath"/],
     ['a public path with a line break', { publicImagePath: '/a\nb' }, /"publicImagePath"/],
     ['a public path with a backslash', { publicImagePath: '/a\\b' }, /"publicImagePath".*"\\"/],
+    ['a public path with a loose percent sign', { publicImagePath: '/100% stuff' }, /"publicImagePath".*%25/],
     ['a public path of slashes only', { publicImagePath: '//' }, /"publicImagePath"/],
     ['a public path that starts with three slashes', { publicImagePath: '///images' }, /"publicImagePath".*extra slashes/],
     ['a list with an empty slot', { customFields: ['a', , 'b'] }, /"customFields"/],
@@ -94,6 +95,11 @@ describe('loadConfig', () => {
     await writeFile(join(dir, 'site', 'my.config.mjs'), `export default { imageDir: 'img' };`);
     const { config } = await loadConfig({ cwd: dir, configPath: join('site', 'my.config.mjs') });
     expect(config.imageDir).toBe(join(dir, 'site', 'img'));
+  });
+
+  it.skipIf(process.platform === 'win32')('does not use the defaults when the config file is a broken link', async () => {
+    await symlink('gone', join(dir, 'media-intake.config.mjs'));
+    await expect(loadConfig({ cwd: dir })).rejects.toThrow(/Could not load config file/);
   });
 
   it('fails when a config file named on the command line does not exist', async () => {

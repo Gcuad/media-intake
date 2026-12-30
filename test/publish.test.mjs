@@ -89,6 +89,15 @@ describe('never replacing a published file', () => {
     await expect(intake({ dryRun: true })).rejects.toThrow(/"imageDir" and "videoDir"/);
   });
 
+  it('does not reuse the name of an earlier video or its poster, even if the files are gone', async () => {
+    await drop('clip-short.mp4', 'x.mp4');
+    await intake();
+    await rm(project.config.videoDir, { recursive: true });
+    await drop('clip-640x361.mp4', 'x.mp4');
+    const [{ target }] = (await intake()).accepted;
+    expect(target).toMatch(/^x-[0-9a-f]{8}\.mp4$/);
+  }, 60000);
+
   it.each(['reportPath', 'manifestPath', 'ledgerPath'])('refuses a "%s" that is named like a photo or video', async (key) => {
     const untouched = await seed(project.config.imageDir, 'a.jpg');
     project.configure({ [key]: 'public/images/a.jpg' });
