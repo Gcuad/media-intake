@@ -110,6 +110,26 @@ describe('runIntake', () => {
     expect((await items()).map((i) => i.alt)).toEqual(['Caf\u00e9', 'Image pending description']);
   });
 
+  it.each([
+    ['two descriptions', '{"version":1,"items":[\n{"alt":"A red \\"door\\": open",\n"alt":"Image pending description"}]}', /"alt".*line 3/],
+    ['two lists, as after a merge', '{"version":1,"items":[{"alt":"a"}],\n"items":[]}', /"items".*line 2/],
+    ['one name written in two ways', '{"version":1,"items":[{"alt":"a","\\u0061lt":"b"}]}', /"alt".*line 1/],
+  ])('does not throw away text when an entry has %s', async (_label, text, message) => {
+    await writeFile(project.config.manifestPath, text);
+    await drop('hero-2400.jpg');
+    await expect(intake()).rejects.toThrow(message);
+    expect(await readFile(project.config.manifestPath, 'utf8')).toBe(text);
+    expect(await exists(project.config.imageDir)).toBe(false);
+  });
+
+  it('accepts the same name in different entries, and text that looks like a name', async () => {
+    const text = '{"version":1,"items":[{"alt":"a","fields":{"alt":"\\"alt\\": {"}},{"alt":"}","x":["alt","alt"]}]}';
+    await writeFile(project.config.manifestPath, text);
+    await drop('hero-2400.jpg');
+    await intake();
+    expect(await items()).toHaveLength(3);
+  });
+
   it('explains a manifest that is nested too deeply', async () => {
     await writeFile(project.config.manifestPath, `{"version":1,"items":[{"x":${'['.repeat(20000)}${']'.repeat(20000)}}]}`);
     await expect(intake()).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringContaining('manifest') });

@@ -197,6 +197,12 @@ describe('extractPoster', () => {
     expect((await stat(out)).size).toBeGreaterThan(0);
   }, 30000);
 
+  it('has the same size as the video', async () => {
+    const out = join(dir, 'poster-4k.jpg');
+    await extractPoster(join(F, 'clip-4k-portrait.mp4'), out);
+    expect(await sharp(out).metadata()).toMatchObject({ width: 1080, height: 1920 });
+  }, 30000);
+
   it('writes a poster for a clip shorter than the usual one-second mark', async () => {
     const out = join(dir, 'short-poster.jpg');
     await extractPoster(join(F, 'clip-short.mp4'), out);

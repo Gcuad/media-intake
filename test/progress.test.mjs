@@ -43,7 +43,7 @@ describe('saving progress', () => {
     const { writeFileSync: write } = await vi.importActual('node:fs');
     writeFileSync.mockImplementation((to, ...rest) => {
       write(to, ...rest);
-      if (basename(to).startsWith(`.${basename(path)}.`)) act();
+      if (basename(String(to)).startsWith(`.${basename(path)}.`)) act();
     });
     try { return await fn(); } finally { writeFileSync.mockImplementation(write); }
   };
@@ -262,6 +262,32 @@ describe('saving progress', () => {
     expect(Object.values(entries).map((e) => e.target).sort()).toEqual(['a.mp4', 'x.mp4']);
   }, 60000);
 
+  it('leaves no lock behind when the disk is too full to write it', async () => {
+    await drop('hero-2400.jpg');
+    const { writeFileSync: write } = await vi.importActual('node:fs');
+    writeFileSync.mockImplementation((to, text, ...rest) => {
+      const isLock = String(text).startsWith('media-intake, process');
+      write(to, isLock ? '' : text, ...rest);
+      if (isLock) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    });
+    try { await expect(intake()).rejects.toThrow(/ENOSPC/); } finally { writeFileSync.mockImplementation(write); }
+    expect(await exists(`${project.config.manifestPath}.lock`)).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('stops, instead of rejecting good files, when the disk is full', async () => {
+    const bin = join(project.root, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'ffprobe'), `#!/bin/sh\necho '{"streams":[{}],"format":{"format_name":"mov"}}'\n`, { mode: 0o755 });
+    await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\n[ "$1" = -version ] && exit\n' +
+      'echo "Could not write header: No space left on device" >&2\necho "Nothing was written" >&2\nexit 1\n', { mode: 0o755 });
+    await drop('clip-short.mp4');
+    vi.stubEnv('PATH', bin);
+    try {
+      await expect(intake()).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringMatching(/disk.*full/) });
+    } finally { vi.unstubAllEnvs(); }
+    expect(await exists(project.config.reportPath)).toBe(false);
+  });
+
   it('refuses to start while another run holds the lock, and writes nothing', async () => {
     await drop('hero-2400.jpg');
     await writeFile(`${project.config.manifestPath}.lock`, 'someone else');
@@ -398,15 +424,27 @@ describe('saving progress', () => {
       expect(result.accepted.map((a) => a.file)).toEqual(['b.jpg']);
     });
 
-    it('keeps local folder names out of the report when an output folder can no longer be reached', async () => {
+    it('stops, instead of rejecting good files, when an output folder can no longer be reached', async () => {
       const parent = join(project.root, 'public');
       await drop('hero-2400.jpg', 'a.jpg');
-      let result;
       try {
-        result = await intake({ signal: afterConverting(() => chmodSync(parent, 0o000)) });
+        await expect(intake({ signal: afterConverting(() => chmodSync(parent, 0o000)) })).rejects.toMatchObject({
+          name: 'IntakeError', message: expect.stringContaining('Cannot write to "imageDir"'),
+        });
       } finally { await chmod(parent, 0o700); }
-      expect(result.rejected).toEqual([{ file: 'a.jpg', reason: "EACCES: permission denied, stat 'images'" }]);
-      expect(await readFile(project.config.reportPath, 'utf8')).not.toContain(basename(project.root));
+      expect(await exists(project.config.reportPath)).toBe(false);
+    });
+
+    it('does not replace a manifest that is marked read-only', async () => {
+      await drop('gallery-1600.jpg', 'a.jpg');
+      await intake();
+      await drop('hero-2400.jpg', 'b.jpg');
+      const { manifestPath, imageDir } = project.config;
+      const before = await readFile(manifestPath, 'utf8');
+      await chmod(manifestPath, 0o444);
+      await expect(intake()).rejects.toThrow(/Could not save the manifest/);
+      expect(await readFile(manifestPath, 'utf8')).toBe(before);
+      expect(await readdir(imageDir)).toEqual(['a.jpg']);
     });
 
     it.each(['hero-2400.jpg', 'clip-short.mp4'])('records %s even if its folder is lost right after publishing', async (fixture) => {
