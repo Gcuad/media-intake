@@ -37,6 +37,7 @@ describe('media-intake command', () => {
     ['an unknown option', ['--form=x'], /--form/],
     ['a missing intake folder', ['--from=nope'], /folder not found.*nope/i],
     ['a folder without --from', ['drop'], /--from="drop"/],
+    ['a folder with a space and no quotes', ['--from=client', 'photos', '2026'], /--from="client photos 2026"/],
     ['a missing folder in the home folder', ['--from=~/no such folder here'], /folder not found: (?!.*~)/i],
     ['a missing config file', ['--from=drop', '--config=nope.mjs'], /config file not found/i],
   ])('explains %s without a stack trace and exits 2', (_label, args, message) => {

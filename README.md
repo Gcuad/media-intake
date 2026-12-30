@@ -123,11 +123,13 @@ them at the same time.
 
 A file that was processed once is not published again, even if you delete the
 result, because you may have removed it on purpose. The report then lists it
-under "Processed before, but missing now".
+under "Processed before, but missing now". If you changed a folder setting, it
+can still be in the old folder.
 
-To publish it again, delete its entry from `.media-intake-ledger.json`: search
-for the file name. If the manifest still has an entry for that photo, copy your
-text and delete that entry too. Then run the same command again.
+To publish it again, delete what is left of it, such as a video without its
+poster. Then delete its entry from `.media-intake-ledger.json`: search for the
+file name. If the manifest still has an entry for that photo, copy your text and
+delete that entry too. Then run the same command again.
 
 ## Configuration
 
@@ -158,7 +160,7 @@ export default {
 | `thresholds.smallWidth` | `1400` | Accepted photos narrower than this are marked `small` |
 | `thresholds.heroWidth` | `2000` | Photos at least this wide get the `hero` slot; others get `gallery` |
 | `placeholderAlt` | `Image pending description` | Alt text until a person writes the real one. The report counts the photos that still have it. |
-| `maxVideoMB` | `8` | Converted videos larger than this are rejected |
+| `maxVideoMB` | `8` | Converted videos larger than this are rejected. Phone clips in full HD can reach 8 MB within seconds, so raise it if your site can carry more. |
 
 Changing a public path or folder affects new files only. Files that are already
 published, and their entries in the manifest, stay as they are.

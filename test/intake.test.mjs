@@ -136,7 +136,7 @@ describe('runIntake', () => {
   });
 
   describe('a file that was processed before', () => {
-    const publishAgain = /delete its entry from `\.media-intake-ledger\.json`/;
+    const publishAgain = /its entry in `\.media-intake-ledger\.json`/;
     const expectMissing = async (reason) => {
       const result = await intake();
       expect(result).toMatchObject({ accepted: [], rejected: [], skipped: [] });
@@ -158,14 +158,14 @@ describe('runIntake', () => {
       await drop('gallery-1600.jpg', 'a #1.jpg');
       await intake();
       await rm(join(project.config.imageDir, 'a #1.jpg'));
-      await expectMissing(/`a #1\.jpg`.*folder/);
+      await expectMissing(/`a #1\.jpg`.*"imageDir"/);
     });
 
     it.each(['a.mp4', 'a-poster.jpg'])('is missing if %s is gone', async (name) => {
       await drop('clip-short.mp4', 'a.mp4');
       await intake();
       await rm(join(project.config.videoDir, name));
-      await expectMissing(new RegExp(`\`${name}\`.*folder`));
+      await expectMissing(new RegExp(`\`${name}\`.*"videoDir"`));
     }, 60000);
 
     it('is found again when a person renamed the photo and its entry, also in a subfolder', async () => {
@@ -180,6 +180,14 @@ describe('runIntake', () => {
         missing: [], skipped: [{ file: 'a.jpg', reason: 'already published as `team/sam b.jpg`' }],
       });
     });
+
+    it('says that a changed folder setting can be the reason', async () => {
+      await drop('clip-short.mp4', 'a.mp4');
+      await intake();
+      project.configure({ videoDir: 'other' });
+      await expectMissing(/`a\.mp4` is not in the current "videoDir"/);
+      expect(await readFile(project.config.reportPath, 'utf8')).toMatch(/changed a folder setting/);
+    }, 60000);
 
     it('is not called missing if its address is outside the image folder', async () => {
       await drop('gallery-1600.jpg', 'a.jpg');

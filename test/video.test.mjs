@@ -67,6 +67,10 @@ describe('transcodeVideo', () => {
     await expect(access(out)).rejects.toThrow();
   }, 60000);
 
+  it('accepts a whole video whose stated length is that of another track', async () => {
+    await expect(transcodeVideo(join(F, 'clip-long-sound.webm'), join(dir, 'long-sound.mp4'))).resolves.toMatchObject({ width: 320 });
+  }, 60000);
+
   it('accepts a whole video with a small damaged spot, as players do', async () => {
     const bytes = await readFile(join(F, 'clip-faststart.mp4'));
     bytes[Math.floor(bytes.length / 2)] ^= 0xff;
@@ -184,11 +188,11 @@ describe('odd frame sizes', () => {
 });
 
 describe('extractPoster', () => {
-  it('has the same colours as the video', async () => {
-    const out = join(dir, 'red.jpg');
-    await extractPoster(join(F, 'clip-red-hd.mp4'), out);
+  it.each([['red', [0xda, 0x1d, 0x1d]], ['white', [255, 255, 255]]])('has the same colours as the video (%s)', async (name, colour) => {
+    const out = join(dir, `${name}.jpg`);
+    await extractPoster(join(F, `clip-${name}-hd.mp4`), out);
     const { data } = await sharp(out).extract({ left: 600, top: 300, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
-    [0xda, 0x1d, 0x1d].forEach((value, i) => expect(Math.abs(data[i] - value)).toBeLessThan(6));
+    colour.forEach((value, i) => expect(Math.abs(data[i] - value)).toBeLessThan(6));
   }, 30000);
 
   it('writes a poster frame', async () => {

@@ -110,11 +110,21 @@ export async function setup() {
   await ffmpeg('-i', out('clip-1080p.mp4'), '-c', 'copy', '-movflags', '+faststart', out('clip-faststart.mp4'));
   const whole = await readFile(out('clip-faststart.mp4'));
   await writeFile(out('clip-cut-off.mp4'), whole.subarray(0, whole.length / 2));
+  // A whole clip whose stated length is that of a second, longer sound track.
+  await ffmpeg(
+    ...testVideo('320x240', 1), '-f', 'lavfi', '-i', 'sine=duration=1', '-f', 'lavfi', '-i', 'sine=duration=4',
+    '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libvpx', '-c:a', 'libopus', out('clip-long-sound.webm'),
+  );
   // HD colours, the way cameras store and mark them.
   await ffmpeg(
     '-f', 'lavfi', '-i', 'color=c=0xDA1D1D:size=1280x720:rate=30:duration=0.5',
     '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', out('clip-red-hd.mp4'),
+  );
+  await ffmpeg(
+    '-f', 'lavfi', '-i', 'color=c=white:size=1280x720:rate=30:duration=0.5',
+    '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', out('clip-white-hd.mp4'),
   );
   // Marked as HDR, the way recent iPhones do. Only the mark matters here.
   await ffmpeg(
