@@ -126,10 +126,14 @@ result, because you may have removed it on purpose. The report then lists it
 under "Processed before, but missing now". If you changed a folder setting, it
 can still be in the old folder.
 
-To publish it again, delete what is left of it, such as a video without its
-poster. Then delete its entry from `.media-intake-ledger.json`: search for the
-file name. If the manifest still has an entry for that photo, copy your text and
-delete that entry too. Then run the same command again.
+To publish it again, keep the original and follow these steps:
+
+1. If the manifest has an entry for it, save a copy of the text that you wrote
+   there. Then delete the entry.
+2. Delete its entry in `.media-intake-ledger.json`: search for the file name.
+3. Delete what is left of its published files, such as a video without its
+   poster.
+4. Run the same command again, and put your text back in the new entry.
 
 ## Configuration
 
@@ -198,6 +202,9 @@ the tool, so only use one you trust.
 - Photos keep their full pixel size. The tool does not create thumbnails.
 - Videos are listed in the report but not in the manifest. Later reports show
   the file name of an earlier video under "Skipped".
+- A video that was cut off, for example by a stopped download, is rejected only if
+  ffmpeg notices it. Some exports from a Mac pass and are published short, so
+  watch each video to the end before you use it.
 - Posters of HDR videos, which many phones record, can look grey. The report marks
   them, so you can replace the poster by hand.
 - Only byte-identical files count as duplicates.

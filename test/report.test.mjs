@@ -56,6 +56,16 @@ describe('renderReport', () => {
     expect(out).toMatch(/Accepted: 1\n- Rejected: 2\n- Skipped: 3\n- Missing: 4\n- Ignored: 5\n/);
   });
 
+  // Deleting the entry of a photo also deletes the text that a person wrote in it.
+  it('says to save the text of an entry before it says to delete the entry', () => {
+    const out = report({ missing: [{ file: 'a.jpg', reason: 'gone' }] });
+    const [save, remove, restore] = [/save a copy of the text/i, /delete the entry/i, /put (the|your) text back/i].map((r) => out.search(r));
+    expect(save).toBeGreaterThan(-1);
+    expect(remove).toBeGreaterThan(save);
+    expect(restore).toBeGreaterThan(remove);
+    expect(out).toMatch(/keep the original/i);
+  });
+
   it('says how many earlier photos still have the placeholder', () => {
     expect(report({ pending: 2 })).toMatch(/2 photos from earlier runs.*Image pending description/);
     expect(report({ pending: 1 })).toMatch(/1 photo from an earlier run/);
