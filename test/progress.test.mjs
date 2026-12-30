@@ -67,6 +67,12 @@ describe('saving progress', () => {
     expect(await readdir(project.config.imageDir)).toEqual(['a.jpg']);
   }, 60000);
 
+  it('writes nothing at all when it is stopped before it starts', async () => {
+    project.configure({ manifestPath: 'state/manifest.json' });
+    await expect(intake({ signal: AbortSignal.abort(new Error('stopped')) })).rejects.toThrow('stopped');
+    expect(await readdir(project.root)).toEqual(['drop']);
+  });
+
   it('still tells where a finished video is after a run that was stopped', async () => {
     await drop('clip-short.mp4', 'a.mp4');
     await intake();

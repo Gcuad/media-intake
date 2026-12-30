@@ -88,8 +88,8 @@ A manifest entry looks like this:
 `/images/a%20%231.jpg`.
 
 Open each photo, replace the placeholder `alt`, and fill in the rest. Later runs
-add new entries and keep the edits you saved. Wait until a run has finished
-before you edit the manifest.
+add new entries and keep the edits you saved. Save the file as UTF-8, and wait
+until a run has finished before you edit it.
 
 ### Options
 
@@ -182,13 +182,17 @@ the tool, so only use one you trust.
 - Videos are listed in the report but not in the manifest. Later reports show
   the file name of an earlier video under "Skipped".
 - Only byte-identical files count as duplicates.
+- If one folder is mounted in two places, for example a network share with two
+  names, the tool cannot always tell that it is the same folder. Keep your
+  outputs well away from the originals.
 - An existing photo or video is never replaced. If a name is already taken, part
   of the file's hash is added to the new one.
 - Processed videos are remembered only in the ledger. If you delete it, they are
   converted again under a new name.
-- A dry run does not convert anything, so it cannot spot a damaged photo or
-  video, or a video that will end up over the size limit. If a file fails in the
-  real run, a later file may get the name the dry run gave to the failed one.
+- A dry run checks sizes but does not make the final files, so it can miss a
+  damaged photo or video, or a video that will end up over the size limit. If a
+  file fails in the real run, a later file may get the name the dry run gave to
+  the failed one.
 
 ## Contributing
 

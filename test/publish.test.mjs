@@ -74,11 +74,20 @@ describe('never replacing a published file', () => {
   });
 
   it('refuses one public path for two different folders, where a photo and a poster could share a URL', async () => {
-    project.configure({ publicVideoPath: '/images/' });
-    await expect(intake()).rejects.toThrow(/"publicImagePath" and "publicVideoPath"/);
+    for (const [publicImagePath, publicVideoPath] of [
+      ['/images', '/images/'], ['/media', '/media/.'], ['https://CDN.example.com/m', 'https://cdn.example.com/m'],
+    ]) {
+      project.configure({ publicImagePath, publicVideoPath });
+      await expect(intake()).rejects.toThrow(/"publicImagePath" and "publicVideoPath"/);
+    }
     expect(await exists(join(project.root, 'public'))).toBe(false);
     project.configure({ publicVideoPath: '/images', videoDir: 'public/images' });
     await expect(intake()).resolves.toBeTruthy();
+  });
+
+  it('refuses a folder at the name of the lock file', async () => {
+    await mkdir(`${project.config.manifestPath}.lock`);
+    await expect(intake({ dryRun: true })).rejects.toThrow(/media-manifest\.json\.lock.*folder/);
   });
 
   it('refuses a report path that is also a folder it needs', async () => {

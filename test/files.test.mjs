@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireLock, publishAll } from '../lib/files.mjs';
+import { acquireLock, publishAll, writeAtomic } from '../lib/files.mjs';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
@@ -61,4 +61,11 @@ describe('acquireLock', () => {
     release();
     expect(readFileSync(at('lock'), 'utf8')).toBe('another run');
   });
+});
+
+it.skipIf(process.platform === 'win32')('writeAtomic keeps a private file private', () => {
+  chmodSync(at('new1'), 0o600);
+  writeAtomic(at('new1'), 'changed');
+  expect(readFileSync(at('new1'), 'utf8')).toBe('changed');
+  expect(statSync(at('new1')).mode & 0o777).toBe(0o600);
 });

@@ -93,6 +93,22 @@ describe('runIntake', () => {
     expect(await items()).toHaveLength(3);
   });
 
+  it('never saves over a manifest whose accents it cannot read', async () => {
+    const saved = Buffer.from('{"version":1,"items":[{"alt":"Caf\u00e9"}]}', 'latin1');
+    await writeFile(project.config.manifestPath, saved);
+    await drop('hero-2400.jpg');
+    await expect(intake()).rejects.toThrow(/manifest.*UTF-8/);
+    expect(await readFile(project.config.manifestPath)).toEqual(saved);
+    expect(await exists(project.config.imageDir)).toBe(false);
+  });
+
+  it('reads a manifest that starts with the invisible mark some Windows editors add', async () => {
+    await writeFile(project.config.manifestPath, '\ufeff{"version":1,"items":[{"alt":"Caf\u00e9"}]}');
+    await drop('hero-2400.jpg');
+    await intake();
+    expect((await items()).map((i) => i.alt)).toEqual(['Caf\u00e9', 'Image pending description']);
+  });
+
   it('ignores the "._" files that macOS adds on some drives', async () => {
     await writeFile(join(project.from, '._hero-2400.jpg'), 'Mac OS X');
     expect(await intake()).toMatchObject({ accepted: [], rejected: [], skipped: [] });

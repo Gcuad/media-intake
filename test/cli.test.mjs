@@ -61,6 +61,7 @@ describe('media-intake command', () => {
 
   it.each([
     ['a manifest whose items are not a list', async () => writeFile(join(dir, 'media-manifest.json'), '{"version":1,"items":{}}'), /items/],
+    ['a manifest with a strange version', async () => writeFile(join(dir, 'media-manifest.json'), '{"version":{"toString":1},"items":[]}'), /version/],
     ['a ledger that is a list', async () => writeFile(join(dir, '.media-intake-ledger.json'), '{"version":1,"entries":[]}'), /entries/],
     ['a file where a folder is needed', async () => writeFile(join(dir, 'public'), ''), /public/],
     ['a folder where the report should go', async () => mkdir(join(dir, 'media-intake-report.md')), /reportPath/],

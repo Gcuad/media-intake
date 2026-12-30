@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hashFile } from '../lib/hash.mjs';
 import { emptyManifest, readManifest, writeManifest } from '../lib/manifest.mjs';
 import { useProject } from './project.mjs';
 
@@ -107,6 +106,11 @@ describe('protecting the originals', () => {
       expect((await intake()).accepted).toEqual(dry.accepted);
       expect(await readdir(project.config.imageDir)).toHaveLength(3);
     }, 60000);
+
+    it('accepts one folder that two settings name differently', async () => {
+      project.configure({ imageDir: '/private', videoDir: '/System/Volumes/Data/private', publicVideoPath: '/images' });
+      await expect(intake({ dryRun: true })).resolves.toBeTruthy();
+    });
   });
 
   it.skipIf(process.platform === 'win32')('refuses a report that is a link to a photo or video', async () => {
@@ -117,12 +121,27 @@ describe('protecting the originals', () => {
     expect(await readFile(photo, 'utf8')).toBe('a photo');
   });
 
-  it('does not write through a report that is a hard link to an original', async () => {
+  it('replaces an earlier report, but no other file, whatever its type', async () => {
     await drop('hero-2400.jpg');
-    const before = await hashFile(join(project.from, 'hero-2400.jpg'));
-    await link(join(project.from, 'hero-2400.jpg'), project.config.reportPath);
+    const path = project.config.reportPath;
+    for (const content of [Buffer.from('II*\0 a TIFF photo'), Buffer.from('# My own notes\n')]) {
+      await writeFile(path, content);
+      for (const dryRun of [true, false]) await expect(intake({ dryRun })).rejects.toThrow(/"reportPath".*not a report/);
+      expect(await readFile(path)).toEqual(content);
+      expect(existsSync(project.config.imageDir)).toBe(false);
+    }
+    for (const content of ['', '\ufeff# Media intake report\r\n\r\nedited']) {
+      await writeFile(path, content);
+      await intake();
+      expect(await readFile(path, 'utf8')).toMatch(/^# Media intake report\n/);
+    }
+  });
+
+  it('does not write through a report that is a hard link', async () => {
+    await writeFile(join(project.from, 'notes.txt'), '# Media intake report\nan original');
+    await link(join(project.from, 'notes.txt'), project.config.reportPath);
     await intake();
-    expect(await hashFile(join(project.from, 'hero-2400.jpg'))).toBe(before);
-    expect(await readFile(project.config.reportPath, 'utf8')).toContain('# Media intake report');
+    expect(await readFile(join(project.from, 'notes.txt'), 'utf8')).toBe('# Media intake report\nan original');
+    expect(await readFile(project.config.reportPath, 'utf8')).toContain('Accepted: 0');
   });
 });
