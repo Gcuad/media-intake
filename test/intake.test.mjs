@@ -126,6 +126,11 @@ describe('runIntake', () => {
     expect((await intake()).rejected).toEqual([{ file: 'a.jpg', reason: 'this is not a regular file' }]);
   });
 
+  it.skipIf(process.platform === 'win32')('names a file with a "$" correctly in the reason', async () => {
+    await symlink(join(project.root, 'gone'), join(project.from, 'a$&b.jpg'));
+    expect((await intake()).rejected[0].reason).toBe("ENOENT: no such file or directory, stat 'a$&b.jpg'");
+  });
+
   it('ignores the "._" files that macOS adds on some drives', async () => {
     await writeFile(join(project.from, '._hero-2400.jpg'), 'Mac OS X');
     expect(await intake()).toMatchObject({ accepted: [], rejected: [], skipped: [] });
@@ -168,6 +173,14 @@ describe('runIntake', () => {
     const r = await intake();
     expect(r.accepted).toHaveLength(1);
     expect(r.skipped).toEqual(expected);
+  });
+
+  it('does not let a file with the wrong extension hide an identical photo', async () => {
+    await drop('gallery-1600.jpg', 'a.bmp');
+    await drop('gallery-1600.jpg', 'b.jpg');
+    const r = await intake();
+    expect(r.rejected.map((x) => x.file)).toEqual(['a.bmp']);
+    expect(r.accepted.map((x) => x.file)).toEqual(['b.jpg']);
   });
 
   it('skips a file recorded in the manifest even if the ledger is missing', async () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it, beforeAll, vi } from 'vitest';
 import { mkdtemp, stat, access, readFile, writeFile, chmod } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -13,6 +12,8 @@ import { FIXTURES, VIDEO_LOCATION } from './fixtures/make-fixtures.mjs';
 const run = promisify(execFile);
 const F = FIXTURES;
 const LIMIT = 8 * 1024 * 1024;
+// Not random bytes: now and then ffmpeg takes those for a real video.
+const notVideo = 'not a video '.repeat(20000);
 let dir;
 beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), 'vid-')); });
 
@@ -44,7 +45,7 @@ describe('transcodeVideo', () => {
 
   it('removes a pre-existing file at destPath when ffmpeg itself fails', async () => {
     const badInput = join(dir, 'corrupt.mp4');
-    await writeFile(badInput, randomBytes(200 * 1024));
+    await writeFile(badInput, notVideo);
     const out = join(dir, 'precreated.mp4');
     await writeFile(out, 'stale output that must not survive a failed transcode');
 
@@ -54,7 +55,7 @@ describe('transcodeVideo', () => {
 
   it('reports a short reason, without the full command or local paths', async () => {
     const badInput = join(dir, 'not-a-video.mp4');
-    await writeFile(badInput, randomBytes(2048));
+    await writeFile(badInput, notVideo);
     const err = await transcodeVideo(badInput, join(dir, 'never.mp4')).catch((e) => e);
     expect(err.message).toMatch(/^ffmpeg failed: \S/);
     expect(err.message).not.toContain('libx264');
@@ -67,7 +68,7 @@ describe('transcodeVideo', () => {
     const lockedDir = await mkdtemp(join(tmpdir(), 'vid-locked-'));
     const badInput = join(lockedDir, 'corrupt.mp4');
     const out = join(lockedDir, 'out.mp4');
-    await writeFile(badInput, randomBytes(200 * 1024));
+    await writeFile(badInput, notVideo);
     await writeFile(out, 'stale output');
 
     try {

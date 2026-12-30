@@ -40,6 +40,13 @@ describe.each([['with hard links', () => {}], ['without hard links', noHardLinks
     expect(readFileSync(at('b'), 'utf8')).toBe('published');
   });
 
+  it('writeAtomic creates a file that was not there, but only if it still is not', () => {
+    writeAtomic(at('a'), 'first', null);
+    expect(() => writeAtomic(at('a'), 'second', null)).toThrow(/changed/);
+    expect(readFileSync(at('a'), 'utf8')).toBe('first');
+    expect(readdirSync(dir).sort()).toEqual(['a', 'new1', 'new2']);
+  });
+
   it.skipIf(process.platform === 'win32')('counts a broken link as taken instead of writing through it', () => {
     symlinkSync(at('elsewhere'), at('a'));
     expect(publishAll([{ from: at('new1'), to: at('a') }])).toBe(false);

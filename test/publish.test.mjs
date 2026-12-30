@@ -146,7 +146,8 @@ describe('file name collisions', () => {
   it('writes accented letters in their short form', async () => {
     await drop('hero-2400.jpg', 'cafe\u0301.jpg');
     expect((await intake()).accepted[0]).toMatchObject({ file: expect.stringMatching(/^caf/), target: 'caf\u00e9.jpg' });
-    expect(await readdir(project.config.imageDir)).toEqual(['caf\u00e9.jpg']);
+    // Some drives list every name in the long form.
+    expect((await readdir(project.config.imageDir)).map((n) => n.normalize('NFC'))).toEqual(['caf\u00e9.jpg']);
     expect((await items())[0].file).toBe('/images/caf%C3%A9.jpg');
   });
 

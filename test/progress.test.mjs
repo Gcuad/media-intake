@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { appendFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { chmod, mkdir, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
+import {
+  appendFileSync, chmodSync, createReadStream, existsSync, lstatSync, readdirSync, symlinkSync, truncateSync, writeFileSync,
+} from 'node:fs';
+import { chmod, mkdir, readFile, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { hashFile, readLedger, writeLedger } from '../lib/hash.mjs';
 import { readManifest, writeManifest } from '../lib/manifest.mjs';
@@ -8,7 +10,7 @@ import { exists, useProject } from './project.mjs';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, writeFileSync: vi.fn(actual.writeFileSync) };
+  return { ...actual, writeFileSync: vi.fn(actual.writeFileSync), createReadStream: vi.fn(actual.createReadStream) };
 });
 
 const project = useProject();
@@ -19,6 +21,30 @@ describe('saving progress', () => {
   const converting = () => vi.waitFor(async () => {
     expect((await readdir(project.config.videoDir)).length).toBeGreaterThan(0);
   }, { timeout: 20000, interval: 5 });
+
+  // The run asks this signal whether to stop, also right after converting a file.
+  const afterConverting = (act) => {
+    const { signal } = new AbortController();
+    let done = false;
+    signal.throwIfAborted = () => {
+      const dirs = [project.config.videoDir, project.config.imageDir].filter((dir) => existsSync(dir));
+      if (done || dirs.every((dir) => readdirSync(dir).length === 0)) return;
+      done = true;
+      act();
+    };
+    return signal;
+  };
+
+  // Does something right after this tool wrote the new version of a state file
+  // beside the old one, which is the last moment before it takes its place.
+  const beforeSaving = async (path, act, fn) => {
+    const { writeFileSync: write } = await vi.importActual('node:fs');
+    writeFileSync.mockImplementation((to, ...rest) => {
+      write(to, ...rest);
+      if (basename(to).startsWith(`.${basename(path)}.`)) act();
+    });
+    try { return await fn(); } finally { writeFileSync.mockImplementation(write); }
+  };
 
   it('keeps an edit made while a video is converting', async () => {
     await drop('gallery-1600.jpg', 'old.jpg');
@@ -69,18 +95,14 @@ describe('saving progress', () => {
     }
     await drop(fixture, `new.${fixture.split('.')[1]}`);
     const path = project.config[key];
-    const { writeFileSync: write } = await vi.importActual('node:fs');
-    writeFileSync.mockImplementation((to, ...rest) => {
-      write(to, ...rest);
-      if (basename(to).startsWith(`.${basename(path)}.`)) write(path, 'an edit');
-    });
-    try {
-      await expect(intake()).rejects.toThrow(/Could not save.*changed/);
-    } finally { writeFileSync.mockImplementation(write); }
-    expect(await readFile(path, 'utf8')).toBe('an edit');
+    const error = await beforeSaving(path, () => appendFileSync(path, 'an edit'), () => intake().catch((err) => err));
+    expect(error.message).toMatch(/Could not save.*changed/);
+    // A new report would no longer list what this run has published.
+    if (key === 'reportPath') expect(error.message).not.toMatch(/run again/);
+    expect(await readFile(path, 'utf8')).toMatch(/an edit$/);
     // Only a file that was recorded may stay.
     const published = (await Promise.all([project.config.imageDir, project.config.videoDir].map((dir) => readdir(dir)))).flat();
-    expect(published.filter((n) => n.startsWith('new'))).toEqual(key === 'reportPath' ? ['new.jpg'] : []);
+    expect(published.sort()).toEqual([...(key === 'reportPath' ? ['new.jpg'] : []), ...(existing ? ['old.jpg'] : [])]);
     expect((await readdir(project.root)).filter((n) => /\.(tmp|lock)$/.test(n))).toEqual([]);
   }, 60000);
 
@@ -88,21 +110,41 @@ describe('saving progress', () => {
     const name = `a.${fixture.split('.')[1]}`;
     await drop(fixture, name);
     await drop(fixture, `b.${fixture.split('.')[1]}`);
-    // The run asks this signal whether to stop, also right after converting.
-    const { signal } = new AbortController();
-    let changed = false;
-    signal.throwIfAborted = () => {
-      const dirs = [project.config.videoDir, project.config.imageDir].filter((dir) => existsSync(dir));
-      if (changed || dirs.every((dir) => readdirSync(dir).length === 0)) return;
-      appendFileSync(join(project.from, name), 'more');
-      changed = true;
-    };
-    const result = await intake({ signal });
-    expect(result.rejected).toEqual([{ file: name, reason: expect.stringMatching(/changed while.*run again/) }]);
+    const result = await intake({ signal: afterConverting(() => appendFileSync(join(project.from, name), 'more')) });
+    expect(result.rejected).toEqual([{ file: name, reason: expect.stringMatching(/changed.*run again/) }]);
     // An identical file that did not change is no longer a duplicate of anything.
     expect(result.accepted.map((a) => a.file)).toEqual([`b.${fixture.split('.')[1]}`]);
     expect((await intake()).accepted.map((a) => a.file)).toEqual([name]);
   }, 60000);
+
+  // A file that is still being copied often cannot be converted at all.
+  it.each([
+    ['clip-1080p.mp4', false], ['wide.bmp', false], ['hero-2400.jpg', false], ['hero-2400.jpg', true],
+  ])('says that %s changed, not that it is damaged (dry run: %s)', async (fixture, dryRun) => {
+    const [a, b] = ['a', 'b'].map((n) => `${n}.${fixture.split('.')[1]}`);
+    await drop(fixture, a);
+    await drop(fixture, b);
+    const { createReadStream: open } = await vi.importActual('node:fs');
+    createReadStream.mockImplementation((path, ...rest) => {
+      const stream = open(path, ...rest);
+      return basename(path) === a ? stream.once('end', () => truncateSync(path, 100)) : stream;
+    });
+    let result;
+    try { result = await intake({ dryRun }); } finally { createReadStream.mockImplementation(open); }
+    expect(result.rejected).toEqual([{ file: a, reason: expect.stringMatching(/changed.*run again/) }]);
+    expect(result.accepted.map((x) => x.file)).toEqual([b]);
+  }, 60000);
+
+  it.skipIf(process.platform === 'win32').each(['manifestPath', 'ledgerPath', 'reportPath'])(
+    'does not replace a broken link that arrived at "%s" at the same moment', async (key) => {
+      await drop('hero-2400.jpg');
+      const path = project.config[key];
+      const error = await beforeSaving(path, () => symlinkSync('gone', path), () => intake().catch((err) => err));
+      expect(error.message).toMatch(/Could not save.*changed/);
+      expect(lstatSync(path).isSymbolicLink()).toBe(true);
+      expect((await readdir(project.root)).filter((n) => /\.(tmp|lock)$/.test(n))).toEqual([]);
+    },
+  );
 
   it('keeps what another computer added to the ledger during the run', async () => {
     await drop('clip-1080p.mp4', 'a.mp4');
@@ -235,6 +277,31 @@ describe('saving progress', () => {
       } finally { await chmod(join(project.root, 'state'), 0o700); }
       expect(await exists(project.config.reportPath)).toBe(false);
     }, 60000);
+
+    it('goes on with the other files when one original can no longer be reached', async () => {
+      const elsewhere = join(project.root, 'elsewhere');
+      await mkdir(elsewhere);
+      await drop('hero-2400.jpg', join('..', 'elsewhere', 'a.jpg'));
+      await symlink(join(elsewhere, 'a.jpg'), join(project.from, 'a.jpg'));
+      await drop('gallery-1600.jpg', 'b.jpg');
+      let result;
+      try {
+        result = await intake({ signal: afterConverting(() => chmodSync(elsewhere, 0o000)) });
+      } finally { await chmod(elsewhere, 0o700); }
+      expect(result.rejected).toEqual([{ file: 'a.jpg', reason: expect.stringMatching(/run again/) }]);
+      expect(result.accepted.map((a) => a.file)).toEqual(['b.jpg']);
+    });
+
+    it('keeps local folder names out of the report when an output folder can no longer be reached', async () => {
+      const parent = join(project.root, 'public');
+      await drop('hero-2400.jpg', 'a.jpg');
+      let result;
+      try {
+        result = await intake({ signal: afterConverting(() => chmodSync(parent, 0o000)) });
+      } finally { await chmod(parent, 0o700); }
+      expect(result.rejected).toEqual([{ file: 'a.jpg', reason: "EACCES: permission denied, stat 'images'" }]);
+      expect(await readFile(project.config.reportPath, 'utf8')).not.toContain(basename(project.root));
+    });
 
     it('keeps finished work when only the report cannot be saved', async () => {
       await mkdir(join(project.root, 'reports'));
