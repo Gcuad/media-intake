@@ -142,6 +142,14 @@ describe('file name collisions', () => {
     expect(await hashFile(join(project.config.imageDir, 'IMG_0001.jpg'))).toBe(published);
   });
 
+  // Git on a Mac stores the short form, so a URL in the long form would lead nowhere.
+  it('writes accented letters in their short form', async () => {
+    await drop('hero-2400.jpg', 'cafe\u0301.jpg');
+    expect((await intake()).accepted[0]).toMatchObject({ file: expect.stringMatching(/^caf/), target: 'caf\u00e9.jpg' });
+    expect(await readdir(project.config.imageDir)).toEqual(['caf\u00e9.jpg']);
+    expect((await items())[0].file).toBe('/images/caf%C3%A9.jpg');
+  });
+
   it('reports the same names in a dry run as in a real run', async () => {
     await drop('hero-2400.jpg', 'photo.jpg');
     await drop('source.png', 'PHOTO.png');

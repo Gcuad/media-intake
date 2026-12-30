@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { appendFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { hashFile, readLedger, writeLedger } from '../lib/hash.mjs';
 import { readManifest, writeManifest } from '../lib/manifest.mjs';
 import { exists, useProject } from './project.mjs';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, writeFileSync: vi.fn(actual.writeFileSync) };
+});
 
 const project = useProject();
 const { drop, intake, items } = project;
@@ -49,6 +55,50 @@ describe('saving progress', () => {
     await writeFile(project.config[key], 'a file from someone else');
     await expect(run).rejects.toThrow(/Could not save/);
     expect(await readFile(project.config[key], 'utf8')).toBe('a file from someone else');
+  }, 60000);
+
+  // The last moment at which another program can still save the same file.
+  it.each([
+    ['manifestPath', 'hero-2400.jpg', true], ['manifestPath', 'hero-2400.jpg', false],
+    ['ledgerPath', 'clip-short.mp4', true], ['ledgerPath', 'clip-short.mp4', false],
+    ['reportPath', 'hero-2400.jpg', true], ['reportPath', 'hero-2400.jpg', false],
+  ])('does not replace a "%s" saved at the same moment (%s, existing: %s)', async (key, fixture, existing) => {
+    if (existing) {
+      await drop('gallery-1600.jpg', 'old.jpg');
+      await intake();
+    }
+    await drop(fixture, `new.${fixture.split('.')[1]}`);
+    const path = project.config[key];
+    const { writeFileSync: write } = await vi.importActual('node:fs');
+    writeFileSync.mockImplementation((to, ...rest) => {
+      write(to, ...rest);
+      if (basename(to).startsWith(`.${basename(path)}.`)) write(path, 'an edit');
+    });
+    try {
+      await expect(intake()).rejects.toThrow(/Could not save.*changed/);
+    } finally { writeFileSync.mockImplementation(write); }
+    expect(await readFile(path, 'utf8')).toBe('an edit');
+    expect((await readdir(project.root)).filter((n) => /\.(tmp|lock)$/.test(n))).toEqual([]);
+  }, 60000);
+
+  it.each(['clip-1080p.mp4', 'wide.bmp'])('does not publish %s if it changes while it is being converted', async (fixture) => {
+    const name = `a.${fixture.split('.')[1]}`;
+    await drop(fixture, name);
+    // The run asks this signal whether to stop, also right after converting.
+    const { signal } = new AbortController();
+    let changed = false;
+    signal.throwIfAborted = () => {
+      const dirs = [project.config.videoDir, project.config.imageDir].filter((dir) => existsSync(dir));
+      if (changed || dirs.every((dir) => readdirSync(dir).length === 0)) return;
+      appendFileSync(join(project.from, name), 'more');
+      changed = true;
+    };
+    const result = await intake({ signal });
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected).toEqual([{ file: name, reason: expect.stringMatching(/changed while.*run again/) }]);
+    expect(await readdir(project.config.imageDir)).toEqual([]);
+    expect(await readdir(project.config.videoDir)).toEqual([]);
+    expect((await intake()).accepted).toHaveLength(1);
   }, 60000);
 
   it('keeps what another computer added to the ledger during the run', async () => {

@@ -65,6 +65,12 @@ describe('normalizeImage', () => {
     expect([after.icc, after.iptc, after.exif]).toEqual([undefined, undefined, undefined]);
   });
 
+  // Windows does not let anyone change or delete a file that is still open.
+  it('does not keep the photo open afterwards', async () => {
+    await normalizeImage(join(F, 'gallery-1600.jpg'), join(dir, 'closed.jpg'));
+    expect(sharp.cache().items.current).toBe(0);
+  });
+
   it('converts a PNG source to JPEG', async () => {
     const out = join(dir, 'converted.jpg');
     const res = await normalizeImage(join(F, 'source.png'), out);

@@ -62,6 +62,8 @@ describe('resolveConfig', () => {
     ['a public path with a space after it', { publicImagePath: 'https://cdn.example.com ' }, /"publicImagePath".*spaces/],
     ['a public path that ends with a space', { publicVideoPath: '/videos ' }, /"publicVideoPath"/],
     ['a public path with a line break', { publicImagePath: '/a\nb' }, /"publicImagePath"/],
+    ['a public path with a backslash', { publicImagePath: '/a\\b' }, /"publicImagePath".*"\\"/],
+    ['a public path of slashes only', { publicImagePath: '//' }, /"publicImagePath"/],
     ['a list with an empty slot', { customFields: ['a', , 'b'] }, /"customFields"/],
     ['a public path with a query', { publicVideoPath: '/v?size=l' }, /"publicVideoPath"/],
     ['two names that differ only in case', { manifestPath: 'Data.json', ledgerPath: 'data.json' }, /same file/],

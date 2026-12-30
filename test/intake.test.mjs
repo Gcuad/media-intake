@@ -120,6 +120,12 @@ describe('runIntake', () => {
     expect(await intake()).toMatchObject({ accepted: [], rejected: [], skipped: [] });
   });
 
+  it.skipIf(process.platform === 'win32')('rejects a link to a pipe instead of waiting for it', async () => {
+    execFileSync('mkfifo', [join(project.root, 'pipe')]);
+    await symlink(join(project.root, 'pipe'), join(project.from, 'a.jpg'));
+    expect((await intake()).rejected).toEqual([{ file: 'a.jpg', reason: 'this is not a regular file' }]);
+  });
+
   it('ignores the "._" files that macOS adds on some drives', async () => {
     await writeFile(join(project.from, '._hero-2400.jpg'), 'Mac OS X');
     expect(await intake()).toMatchObject({ accepted: [], rejected: [], skipped: [] });
