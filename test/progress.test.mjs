@@ -126,13 +126,16 @@ describe('saving progress', () => {
     const [a, b] = ['a', 'b'].map((n) => `${n}.${fixture.split('.')[1]}`);
     await drop(fixture, a);
     await drop(fixture, b);
-    const { createReadStream: open } = await vi.importActual('node:fs');
-    createReadStream.mockImplementation((path, ...rest) => {
-      const stream = open(path, ...rest);
-      return basename(path) === a ? stream.once('end', () => truncateSync(path, 100)) : stream;
+    // Cut it off right after the check that follows the first reading.
+    const { statSync: stat } = await vi.importActual('node:fs');
+    let checks = 0;
+    statSync.mockImplementation((path, options) => {
+      const found = stat(path, options);
+      if (basename(String(path)) === a && options?.bigint && ++checks === 2) truncateSync(path, 100);
+      return found;
     });
     let result;
-    try { result = await intake({ dryRun }); } finally { createReadStream.mockImplementation(open); }
+    try { result = await intake({ dryRun }); } finally { statSync.mockImplementation(stat); }
     expect(result.rejected).toEqual([{ file: a, reason: expect.stringMatching(/changed.*run again/) }]);
     expect(result.accepted.map((x) => x.file)).toEqual([b]);
   }, 60000);
@@ -174,6 +177,26 @@ describe('saving progress', () => {
     } finally { mock.mockImplementation(read); }
     expect(await readFile(path, 'utf8')).toBe(before);
   }, 60000);
+
+  it('stops when a manifest that arrived during the run cannot be read a moment later', async () => {
+    await drop('hero-2400.jpg');
+    const { manifestPath, imageDir } = project.config;
+    const { readFileSync: read } = await vi.importActual('node:fs');
+    const text = '{"version":1,"items":[{"alt":"A red door"}]}';
+    const arrive = () => {
+      writeFileSync(manifestPath, text);
+      readFileSync.mockImplementation((path, ...rest) => {
+        if (basename(String(path)) !== basename(manifestPath)) return read(path, ...rest);
+        unlinkSync(manifestPath);
+        return read(path, ...rest);
+      });
+    };
+    try {
+      await expect(intake({ signal: afterConverting(arrive) })).rejects.toThrow(/Could not read the manifest/);
+    } finally { readFileSync.mockImplementation(read); }
+    expect(await exists(manifestPath)).toBe(false);
+    expect(await readdir(imageDir)).toEqual([]);
+  });
 
   it.each([['at the start of the run', true], ['earlier in the run', false]])(
     'stops when the manifest it saw %s is gone, instead of starting a new one', async (_when, existing) => {
@@ -225,6 +248,20 @@ describe('saving progress', () => {
     await drop('hero-2400.jpg');
     createReadStream.mockImplementationOnce(() => { throw new Error('first\r\nsecond'); });
     expect((await intake()).rejected).toEqual([{ file: 'hero-2400.jpg', reason: expect.stringMatching(/^first\. If it opens[^\r\n]*$/) }]);
+  });
+
+  it('keeps local folder names out of the report after a system error', async () => {
+    await drop('hero-2400.jpg', 'a.jpg');
+    const { statSync: stat } = await vi.importActual('node:fs');
+    const fail = () => statSync.mockImplementation((path, options) => {
+      if (basename(String(path)) === 'images' && options?.bigint) {
+        throw Object.assign(new Error(`EIO: i/o error, stat '${path}'`), { code: 'EIO', syscall: 'stat', path });
+      }
+      return stat(path, options);
+    });
+    let result;
+    try { result = await intake({ signal: afterConverting(fail) }); } finally { statSync.mockImplementation(stat); }
+    expect(result.rejected).toEqual([{ file: 'a.jpg', reason: "EIO: i/o error, stat 'images'" }]);
   });
 
   it('does not publish a file if it cannot tell whether that file changed', async () => {
