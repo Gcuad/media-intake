@@ -41,9 +41,11 @@ describe('manifest io', () => {
     ['broken JSON', '{'],
     ['another tool\'s JSON', '{"name":"x"}'],
     ['a manifest without items', '{"version":1}'],
+    ['items that are not a list', '{"version":1,"items":{}}'],
+    ['an empty item', '{"version":1,"items":[null]}'],
   ])('names the file when it holds %s', async (_label, content) => {
     const p = join(dir, 'bad.json');
     await writeFile(p, content);
-    await expect(readManifest(p)).rejects.toThrow(/bad\.json/);
+    await expect((async () => readManifest(p))()).rejects.toThrow(/bad\.json/);
   });
 });

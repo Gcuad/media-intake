@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { win32 } from 'node:path';
 import { resolveConfig } from '../lib/config.mjs';
-import { renderReport } from '../lib/report.mjs';
+import { manifestName, renderReport } from '../lib/report.mjs';
 
 const config = resolveConfig({
   manifestPath: 'content/media.json', reportPath: 'report.md', categories: ['food', 'interior'],
@@ -50,5 +51,10 @@ describe('renderReport', () => {
   it('makes a dry run obvious', () => {
     expect(report({ dryRun: true })).toMatch(/dry run.*nothing was written/is);
     expect(report({})).not.toMatch(/dry run/i);
+  });
+
+  it('shows only the file name when the manifest is on another Windows drive', () => {
+    const paths = { reportPath: 'D:\\out\\report.md', manifestPath: 'C:\\Users\\someone\\media.json' };
+    expect(manifestName(paths, win32)).toBe('media.json');
   });
 });

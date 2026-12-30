@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { copyFile, mkdir, mkdtemp, readdir, symlink, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +29,7 @@ describe('media-intake command', () => {
     // Windows needs admin rights for symlinks; npm uses .cmd shims there instead.
     if (process.platform === 'win32') return;
     await symlink(BIN, link);
-    expect(cli(['--help'], link).stdout).toContain('--dry-run');
+    expect(spawnSync(link, ['--help'], { cwd: dir, encoding: 'utf8' }).stdout).toContain('--dry-run');
   });
 
   it.each([
@@ -56,5 +57,61 @@ describe('media-intake command', () => {
   it('exits 1 when a file was rejected', async () => {
     await copyFile(join(FIXTURES, 'tiny-320.jpg'), join(dir, 'drop', 'tiny-320.jpg'));
     expect(cli(['--from=drop', '--dry-run']).status).toBe(1);
+  });
+
+  it.each([
+    ['a manifest whose items are not a list', async () => writeFile(join(dir, 'media-manifest.json'), '{"version":1,"items":{}}'), /items/],
+    ['a ledger that is a list', async () => writeFile(join(dir, '.media-intake-ledger.json'), '{"version":1,"entries":[]}'), /entries/],
+    ['a file where a folder is needed', async () => writeFile(join(dir, 'public'), ''), /public/],
+    ['a folder where the report should go', async () => mkdir(join(dir, 'media-intake-report.md')), /reportPath/],
+  ])('explains %s without a stack trace, before publishing anything', async (_label, prepare, message) => {
+    await copyFile(join(FIXTURES, 'hero-2400.jpg'), join(dir, 'drop', 'a.jpg'));
+    await prepare();
+    const r = cli(['--from=drop']);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(message);
+    expect(r.stderr).not.toMatch(/^\s+at /m);
+    expect((await readdir(join(dir, 'public', 'images')).catch(() => []))).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('explains an unreadable intake folder', async () => {
+    await chmod(join(dir, 'drop'), 0);
+    const r = cli(['--from=drop']);
+    await chmod(join(dir, 'drop'), 0o700);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/permission denied/);
+    expect(r.stderr).not.toMatch(/^\s+at /m);
+  });
+
+  // Windows ends a process without letting it clean up, so this cannot hold there.
+  it.skipIf(process.platform === 'win32').each([['SIGINT', 130], ['SIGTERM', 143]])('cleans up after %s and can be run again', async (signal, code) => {
+    await copyFile(join(FIXTURES, 'hero-2400.jpg'), join(dir, 'drop', 'a.jpg'));
+    await copyFile(join(FIXTURES, 'clip-long.mp4'), join(dir, 'drop', 'b.mp4'));
+    const child = spawn(process.execPath, [BIN, '--from=drop'], { cwd: dir });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += d; });
+    const videoDir = join(dir, 'public', 'videos');
+    await vi.waitFor(async () => expect((await readdir(videoDir)).length).toBeGreaterThan(0), { timeout: 20000, interval: 5 });
+    child.kill(signal);
+    const [status] = await once(child, 'close');
+    expect(status).toBe(code);
+    expect(stderr).toMatch(/run the same command again/i);
+    expect(await readdir(videoDir)).toEqual([]);
+    expect((await readdir(dir)).filter((n) => /lock|tmp/.test(n))).toEqual([]);
+    const { items } = JSON.parse(await readFile(join(dir, 'media-manifest.json'), 'utf8'));
+    expect(items.map((i) => i.file)).toEqual(['/images/a.jpg']);
+  }, 60000);
+
+  it('never loses an entry when two runs overlap', async () => {
+    await mkdir(join(dir, 'drop2'));
+    await copyFile(join(FIXTURES, 'hero-2400.jpg'), join(dir, 'drop', 'same.jpg'));
+    await copyFile(join(FIXTURES, 'gallery-1600.jpg'), join(dir, 'drop2', 'same.jpg'));
+    const statuses = await Promise.all(['drop', 'drop2'].map(async (from) => {
+      const child = spawn(process.execPath, [BIN, `--from=${from}`], { cwd: dir, stdio: 'ignore' });
+      return (await once(child, 'close'))[0];
+    }));
+    const { items } = JSON.parse(await readFile(join(dir, 'media-manifest.json'), 'utf8'));
+    expect(items).toHaveLength(statuses.filter((s) => s === 0).length);
+    expect(await readdir(join(dir, 'public', 'images'))).toHaveLength(items.length);
   });
 });

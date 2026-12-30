@@ -109,6 +109,33 @@ describe('metadata stripping', () => {
   }, 60000);
 });
 
+describe('other private details', () => {
+  it('strips chapters, author, device, date and track names', async () => {
+    const probe = async (file) => JSON.parse((await run('ffprobe', [
+      '-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-of', 'json', file,
+    ])).stdout);
+    const secrets = /Test Artist|TestPhone 9|2020-02-03|Secret/;
+    const before = await probe(join(F, 'clip-tagged.mov'));
+    expect(before.chapters).toHaveLength(2);
+    expect(JSON.stringify(before)).toMatch(secrets);
+
+    const out = join(dir, 'untagged.mp4');
+    await transcodeVideo(join(F, 'clip-tagged.mov'), out);
+    const after = await probe(out);
+    expect(after.chapters).toEqual([]);
+    expect(JSON.stringify(after)).not.toMatch(secrets);
+    expect((await readFile(out)).toString('latin1')).not.toMatch(secrets);
+  }, 60000);
+});
+
+describe('odd frame sizes', () => {
+  it.each(['1281x721', '640x361', '320x1'])('converts a %s clip to even dimensions', async (size) => {
+    const r = await transcodeVideo(join(F, `clip-${size}.mp4`), join(dir, `even-${size}.mp4`));
+    expect([r.width % 2, r.height % 2]).toEqual([0, 0]);
+    expect(r.height).toBeGreaterThan(0);
+  }, 60000);
+});
+
 describe('extractPoster', () => {
   it('writes a poster frame', async () => {
     const out = join(dir, 'poster.jpg');
@@ -127,6 +154,39 @@ describe('extractPoster', () => {
     await extractPoster(join(F, 'clip-1080p.mp4'), out);
     expect((await stat(out)).size).toBeGreaterThan(0);
   }, 30000);
+});
+
+// Stand-in tools, for failures the real ffmpeg cannot be made to produce on demand.
+describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
+  const withTool = async (script, fn) => {
+    const bin = await mkdtemp(join(tmpdir(), 'fake-bin-'));
+    await writeFile(join(bin, 'ffmpeg'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:/bin:/usr/bin`);
+    try { return await fn(); } finally { vi.unstubAllEnvs(); }
+  };
+
+  it('does not accept an empty poster', async () => {
+    const out = join(dir, 'empty.jpg');
+    await withTool('for last; do :; done; : > "$last"', () =>
+      expect(extractPoster('x.mp4', out)).rejects.toThrow(/poster/));
+    await expect(access(out)).rejects.toThrow();
+  });
+
+  it('is stopped at once when the run is stopped', async () => {
+    await withTool('exec sleep 30', async () => {
+      const controller = new AbortController();
+      const running = transcodeVideo('x.mp4', join(dir, 'stopped.mp4'), { signal: controller.signal });
+      setTimeout(() => controller.abort(new Error('stopped')), 200);
+      const started = Date.now();
+      await expect(running).rejects.toThrow('stopped');
+      expect(Date.now() - started).toBeLessThan(5000);
+    });
+  }, 40000);
+
+  it('reports an installed but broken ffmpeg as a setup problem', async () => {
+    await withTool('echo "bad library" >&2; exit 1', () =>
+      expect(requireFfmpeg()).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringContaining('bad library') }));
+  });
 });
 
 describe('requireFfmpeg', () => {

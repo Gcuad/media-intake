@@ -26,7 +26,10 @@ can fill them in truthfully.
 You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```sh
-npm install --global media-intake
+git clone https://github.com/Gcuad/media-intake.git
+cd media-intake
+npm pack
+npm install --global ./media-intake-0.1.0.tgz
 ```
 
 Videos and BMP images also need `ffmpeg` and `ffprobe` on your PATH:
@@ -35,7 +38,7 @@ Videos and BMP images also need `ffmpeg` and `ffprobe` on your PATH:
 | --- | --- |
 | macOS | `brew install ffmpeg` |
 | Debian, Ubuntu | `sudo apt install ffmpeg` |
-| Windows | `winget install ffmpeg` |
+| Windows | `winget install Gyan.FFmpeg` |
 
 If the folder contains videos or BMPs and ffmpeg is missing, the run stops with
 a clear message before writing anything.
@@ -81,8 +84,12 @@ A manifest entry looks like this:
 }
 ```
 
+`file` is a URL, so special characters in it are encoded: `a #1.jpg` becomes
+`/images/a%20%231.jpg`.
+
 Open each photo, replace the placeholder `alt`, and fill in the rest. Later runs
-add new entries and leave your edits alone.
+add new entries and keep the edits you saved. Wait until a run has finished
+before you edit the manifest.
 
 ### Options
 
@@ -94,7 +101,21 @@ add new entries and leave your edits alone.
 | `--help` | Show help. |
 
 The exit code is `0` when every file was fine, `1` when some were rejected, and
-`2` when the run could not start.
+`2` when the run could not start or had to stop. After Ctrl-C it is `130`.
+
+### Stopping and starting again
+
+On macOS and Linux, Ctrl-C removes the unfinished file and keeps the finished
+ones. Run the same command again to continue.
+
+Only one run at a time can use a manifest. If the computer or the process is cut
+off, a file named `media-manifest.json.lock` can stay behind, and the next run
+tells you when it is safe to delete it. A temporary file named
+`.media-intake-….tmp…` can stay behind too, and the last finished file may be
+published again under a second name.
+
+If two configs share a ledger or an output folder but not a manifest, do not run
+them at the same time.
 
 ## Configuration
 
@@ -135,7 +156,8 @@ the tool, so only use one you trust.
 
 - **Photos:** EXIF, XMP and IPTC metadata are removed. That covers GPS location,
   camera details, dates and author names.
-- **Videos and posters:** location, device and other tags are removed.
+- **Videos and posters:** location, device, date and other tags are removed, and
+  so are chapters.
 - **Originals:** never changed, moved or deleted, so they **still contain their
   metadata**. The tool refuses to write into the intake folder. Do not publish
   that folder.
@@ -156,10 +178,13 @@ the tool, so only use one you trust.
 - Photos keep their full pixel size. The tool does not create thumbnails.
 - Videos are listed in the report but not in the manifest.
 - Only byte-identical files count as duplicates.
-- If an output name is already taken, part of the file's hash is added to it, so
-  nothing is overwritten.
+- An existing photo or video is never replaced. If a name is already taken, part
+  of the file's hash is added to the new one.
+- Processed videos are remembered only in the ledger. If you delete it, they are
+  converted again under a new name.
 - A dry run does not convert anything, so it cannot spot a damaged photo or
-  video, or a video that will end up over the size limit.
+  video, or a video that will end up over the size limit. If a file fails in the
+  real run, a later file may get the name the dry run gave to the failed one.
 
 ## Contributing
 

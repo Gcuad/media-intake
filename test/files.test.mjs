@@ -1,0 +1,64 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { acquireLock, publishAll } from '../lib/files.mjs';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, linkSync: vi.fn(actual.linkSync) };
+});
+
+let dir;
+const at = (name) => join(dir, name);
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'files-'));
+  writeFileSync(at('new1'), 'new 1');
+  writeFileSync(at('new2'), 'new 2');
+});
+
+// exFAT drives and some network folders have no hard links.
+const noHardLinks = () => linkSync.mockImplementation(() => {
+  throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
+});
+
+describe.each([['with hard links', () => {}], ['without hard links', noHardLinks]])('publishAll %s', (_label, prepare) => {
+  beforeEach(async () => {
+    linkSync.mockImplementation((await vi.importActual('node:fs')).linkSync);
+    prepare();
+  });
+
+  it('publishes every file', () => {
+    expect(publishAll([{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }])).toBe(true);
+    expect([readFileSync(at('a'), 'utf8'), readFileSync(at('b'), 'utf8')]).toEqual(['new 1', 'new 2']);
+  });
+
+  it('publishes none when a later name is taken, and leaves the taken file alone', () => {
+    writeFileSync(at('b'), 'published');
+    expect(publishAll([{ from: at('new1'), to: at('a') }, { from: at('new2'), to: at('b') }])).toBe(false);
+    expect(existsSync(at('a'))).toBe(false);
+    expect(readFileSync(at('b'), 'utf8')).toBe('published');
+  });
+
+  it.skipIf(process.platform === 'win32')('counts a broken link as taken instead of writing through it', () => {
+    symlinkSync(at('elsewhere'), at('a'));
+    expect(publishAll([{ from: at('new1'), to: at('a') }])).toBe(false);
+    expect(existsSync(at('elsewhere'))).toBe(false);
+  });
+});
+
+describe('acquireLock', () => {
+  it('allows one owner at a time', () => {
+    const release = acquireLock(at('lock'));
+    expect(() => acquireLock(at('lock'))).toThrow(/delete this file/);
+    release();
+    expect(readdirSync(dir)).not.toContain('lock');
+  });
+
+  it('does not remove a lock that now belongs to another run', () => {
+    const release = acquireLock(at('lock'));
+    writeFileSync(at('lock'), 'another run');
+    release();
+    expect(readFileSync(at('lock'), 'utf8')).toBe('another run');
+  });
+});

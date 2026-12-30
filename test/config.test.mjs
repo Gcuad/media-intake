@@ -51,6 +51,9 @@ describe('resolveConfig', () => {
     ['thresholds in the wrong order', { thresholds: { minWidth: 1500 } }, /minWidth.*smallWidth/],
     ['a hero width below the minimum', { thresholds: { heroWidth: 500 } }, /minWidth.*heroWidth/],
     ['a negative video limit', { maxVideoMB: -1 }, /"maxVideoMB"/],
+    ['a public path without a host', { publicImagePath: 'https://' }, /"publicImagePath"/],
+    ['a public path with a query', { publicVideoPath: '/v?size=l' }, /"publicVideoPath"/],
+    ['two names that differ only in case', { manifestPath: 'Data.json', ledgerPath: 'data.json' }, /same file/],
     ['two files sharing one path', { manifestPath: 'a.json', ledgerPath: './a.json' }, /same file/],
   ])('rejects %s', (_label, raw, message) => {
     expect(() => resolveConfig(raw, dir)).toThrow(IntakeError);
@@ -85,6 +88,11 @@ describe('loadConfig', () => {
   it('fails when the file has no default export', async () => {
     await writeFile(join(dir, 'media-intake.config.mjs'), `export const x = 1;`);
     await expect(loadConfig({ cwd: dir })).rejects.toThrow(/export default/);
+  });
+
+  it('shows the reason when a config throws something other than an Error', async () => {
+    await writeFile(join(dir, 'media-intake.config.mjs'), `throw 'boom';`);
+    await expect(loadConfig({ cwd: dir })).rejects.toThrow(/boom/);
   });
 
   it('names the file when it cannot be loaded', async () => {

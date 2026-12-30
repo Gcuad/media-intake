@@ -53,6 +53,18 @@ describe('normalizeImage', () => {
     expect(after.iptc).toBeUndefined();
   });
 
+  it('strips an ICC profile and IPTC author from a photo that has them', async () => {
+    const src = join(F, 'with-icc-iptc.jpg');
+    const before = await sharp(src).metadata();
+    expect(before.icc).toBeDefined();
+    expect(before.iptc.toString('latin1')).toContain('Test Photographer');
+
+    const out = join(dir, 'stripped-icc.jpg');
+    await normalizeImage(src, out);
+    const after = await sharp(out).metadata();
+    expect([after.icc, after.iptc, after.exif]).toEqual([undefined, undefined, undefined]);
+  });
+
   it('converts a PNG source to JPEG', async () => {
     const out = join(dir, 'converted.jpg');
     const res = await normalizeImage(join(F, 'source.png'), out);
