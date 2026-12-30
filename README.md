@@ -148,6 +148,9 @@ export default {
 | `placeholderAlt` | `Image pending description` | Alt text until a person writes the real one |
 | `maxVideoMB` | `8` | Converted videos larger than this are rejected |
 
+If `publicImagePath` and `publicVideoPath` are the same, `imageDir` and
+`videoDir` must be the same too.
+
 Relative paths are relative to the config file. A misspelled setting is an
 error, not a silent default. The config file is JavaScript and runs when you use
 the tool, so only use one you trust.
@@ -176,7 +179,8 @@ the tool, so only use one you trust.
   listed in the report.
 - Photos always become JPEG, so transparent areas are lost.
 - Photos keep their full pixel size. The tool does not create thumbnails.
-- Videos are listed in the report but not in the manifest.
+- Videos are listed in the report but not in the manifest. Later reports show
+  the file name of an earlier video under "Skipped".
 - Only byte-identical files count as duplicates.
 - An existing photo or video is never replaced. If a name is already taken, part
   of the file's hash is added to the new one.

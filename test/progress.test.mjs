@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chmod, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { hashFile, writeLedger } from '../lib/hash.mjs';
 import { readManifest, writeManifest } from '../lib/manifest.mjs';
 import { exists, useProject } from './project.mjs';
 
@@ -65,6 +66,44 @@ describe('saving progress', () => {
     expect((await intake()).skipped).toHaveLength(1);
     expect(await readdir(project.config.imageDir)).toEqual(['a.jpg']);
   }, 60000);
+
+  it('still tells where a finished video is after a run that was stopped', async () => {
+    await drop('clip-short.mp4', 'a.mp4');
+    await intake();
+    await rm(project.config.reportPath);
+    await intake();
+    expect(await readFile(project.config.reportPath, 'utf8')).toContain('`a.mp4`: already published as `a.mp4`');
+  }, 60000);
+
+  it('is stopped while it reads the last file, even if that file would be skipped', async () => {
+    const path = join(project.from, 'a.jpg');
+    await writeFile(path, '');
+    await truncate(path, 512 * 1024 * 1024);
+    await writeLedger(project.config.ledgerPath, { version: 1, entries: { [await hashFile(path)]: {} } });
+    const controller = new AbortController();
+    const run = intake({ signal: controller.signal });
+    run.catch(() => {});
+    await vi.waitFor(async () => expect(await exists(project.config.imageDir)).toBe(true), { interval: 1 });
+    controller.abort(new Error('stopped'));
+    await expect(run).rejects.toThrow('stopped');
+    expect(await exists(project.config.reportPath)).toBe(false);
+  }, 30000);
+
+  it.skipIf(process.platform === 'win32')('does not blame ffmpeg when stopped while checking it', async () => {
+    const bin = join(project.root, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'ffmpeg'), `#!/bin/sh\n: > "${bin}/started"\nexec /bin/sleep 30\n`, { mode: 0o755 });
+    await drop('clip-short.mp4');
+    vi.stubEnv('PATH', bin);
+    try {
+      const controller = new AbortController();
+      const run = intake({ signal: controller.signal });
+      run.catch(() => {});
+      await vi.waitFor(async () => expect(await exists(join(bin, 'started'))).toBe(true), { timeout: 5000 });
+      controller.abort(new Error('stopped'));
+      await expect(run).rejects.toThrow(/^stopped$/);
+    } finally { vi.unstubAllEnvs(); }
+  }, 10000);
 
   // Root ignores permissions, and Windows handles them differently.
   describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('when a folder becomes read-only', () => {

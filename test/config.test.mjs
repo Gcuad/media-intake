@@ -52,8 +52,10 @@ describe('resolveConfig', () => {
     ['a hero width below the minimum', { thresholds: { heroWidth: 500 } }, /minWidth.*heroWidth/],
     ['a negative video limit', { maxVideoMB: -1 }, /"maxVideoMB"/],
     ['a public path without a host', { publicImagePath: 'https://' }, /"publicImagePath"/],
+    ['a public path with an empty host', { publicImagePath: 'https:///foo' }, /"publicImagePath"/],
     ['a public path with a query', { publicVideoPath: '/v?size=l' }, /"publicVideoPath"/],
     ['two names that differ only in case', { manifestPath: 'Data.json', ledgerPath: 'data.json' }, /same file/],
+    ['two names that a Mac treats as one', { manifestPath: 'Stra\u00dfe.json', ledgerPath: 'STRASSE.json' }, /same file/],
     ['two files sharing one path', { manifestPath: 'a.json', ledgerPath: './a.json' }, /same file/],
   ])('rejects %s', (_label, raw, message) => {
     expect(() => resolveConfig(raw, dir)).toThrow(IntakeError);

@@ -100,6 +100,29 @@ describe('media-intake command', () => {
     expect((await readdir(dir)).filter((n) => /lock|tmp/.test(n))).toEqual([]);
     const { items } = JSON.parse(await readFile(join(dir, 'media-manifest.json'), 'utf8'));
     expect(items.map((i) => i.file)).toEqual(['/images/a.jpg']);
+
+    // A shorter clip under the same name, so that the second run is quick.
+    await copyFile(join(FIXTURES, 'clip-short.mp4'), join(dir, 'drop', 'b.mp4'));
+    const again = cli(['--from=drop']);
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain('Skipped: 1');
+    expect((await readdir(videoDir)).sort()).toEqual(['b-poster.jpg', 'b.mp4']);
+  }, 60000);
+
+  it.skipIf(process.platform === 'win32')('refuses a second run while the first is working', async () => {
+    await mkdir(join(dir, 'drop2'));
+    await copyFile(join(FIXTURES, 'clip-long.mp4'), join(dir, 'drop', 'a.mp4'));
+    await copyFile(join(FIXTURES, 'hero-2400.jpg'), join(dir, 'drop2', 'b.jpg'));
+    const first = spawn(process.execPath, [BIN, '--from=drop'], { cwd: dir, stdio: 'ignore' });
+    const closed = once(first, 'close');
+    const videoDir = join(dir, 'public', 'videos');
+    await vi.waitFor(async () => expect((await readdir(videoDir)).length).toBeGreaterThan(0), { timeout: 20000, interval: 5 });
+    const second = cli(['--from=drop2']);
+    first.kill('SIGINT');
+    expect((await closed)[0]).toBe(130);
+    expect(second.status).toBe(2);
+    expect(second.stderr).toMatch(/Another run/);
+    expect(await readdir(join(dir, 'public', 'images'))).toEqual([]);
   }, 60000);
 
   it('never loses an entry when two runs overlap', async () => {

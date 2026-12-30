@@ -65,12 +65,20 @@ describe('never replacing a published file', () => {
     expect(new Set(files).size).toBe(2);
   });
 
-  it('does not let the report replace a photo of the same name', async () => {
-    project.configure({ reportPath: 'public/images/a.jpg' });
-    await drop('hero-2400.jpg', 'a.jpg');
-    const r = await intake();
-    expect(r.accepted[0].target).toMatch(/^a-[0-9a-f]{8}\.jpg$/);
-    expect((await sharp(join(project.config.imageDir, r.accepted[0].target)).metadata()).format).toBe('jpeg');
+  it.each(['reportPath', 'manifestPath', 'ledgerPath'])('refuses a "%s" that is named like a photo or video', async (key) => {
+    const untouched = await seed(project.config.imageDir, 'a.jpg');
+    project.configure({ [key]: 'public/images/a.jpg' });
+    await drop('hero-2400.jpg');
+    await expect(intake()).rejects.toThrow(new RegExp(`"${key}".*photo or video`));
+    await untouched();
+  });
+
+  it('refuses one public path for two different folders, where a photo and a poster could share a URL', async () => {
+    project.configure({ publicVideoPath: '/images/' });
+    await expect(intake()).rejects.toThrow(/"publicImagePath" and "publicVideoPath"/);
+    expect(await exists(join(project.root, 'public'))).toBe(false);
+    project.configure({ publicVideoPath: '/images', videoDir: 'public/images' });
+    await expect(intake()).resolves.toBeTruthy();
   });
 
   it('refuses a report path that is also a folder it needs', async () => {

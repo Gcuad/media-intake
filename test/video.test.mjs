@@ -172,6 +172,13 @@ describe.skipIf(process.platform === 'win32')('misbehaving ffmpeg', () => {
     await expect(access(out)).rejects.toThrow();
   });
 
+  it('does not accept a poster that ffmpeg failed to finish', async () => {
+    const out = join(dir, 'partial.jpg');
+    await withTool('for last; do :; done; echo partial > "$last"; exit 1', () =>
+      expect(extractPoster('x.mp4', out)).rejects.toThrow(/ffmpeg failed/));
+    await expect(access(out)).rejects.toThrow();
+  });
+
   it('is stopped at once when the run is stopped', async () => {
     await withTool('exec sleep 30', async () => {
       const controller = new AbortController();

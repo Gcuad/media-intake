@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { link, lstat, mkdir, readFile, readdir, symlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { link, lstat, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hashFile } from '../lib/hash.mjs';
 import { emptyManifest, readManifest, writeManifest } from '../lib/manifest.mjs';
@@ -72,6 +73,48 @@ describe('protecting the originals', () => {
       project.configure({ reportPath: 'alias.md' });
       await expect(intake()).rejects.toThrow(/same file/);
     });
+  });
+
+  // macOS shows every folder under a second path that is not a link.
+  describe.skipIf(!existsSync('/System/Volumes/Data/private'))('one folder with two paths', () => {
+    const alias = async (...names) => join('/System/Volumes/Data', await realpath(project.root), ...names);
+
+    it('refuses to write into the originals through the other path', async () => {
+      await drop('hero-2400.jpg');
+      for (const key of ['imageDir', 'videoDir', 'manifestPath', 'ledgerPath', 'reportPath']) {
+        project.configure({ [key]: await alias('drop', 'new', 'x') });
+        await expect(intake()).rejects.toThrow(new RegExp(`"${key}".*intake folder`));
+      }
+      project.configure({});
+      await expect(intake({ from: await alias() })).rejects.toThrow(/intake folder/);
+      expect(await readdir(project.from)).toEqual(['hero-2400.jpg']);
+      expect(await readdir(project.root)).toEqual(['drop']);
+    });
+
+    it('refuses two settings that reach the same file, whether or not it exists yet', async () => {
+      project.configure({ reportPath: await alias('media-manifest.json') });
+      await expect(intake()).rejects.toThrow(/same file/);
+      await writeManifest(project.config.manifestPath, emptyManifest());
+      await expect(intake()).rejects.toThrow(/same file/);
+      expect(await readManifest(project.config.manifestPath)).toEqual(emptyManifest());
+    });
+
+    it('gives two files different names in a folder that both settings share', async () => {
+      project.configure({ videoDir: await alias('public', 'images'), publicVideoPath: '/images' });
+      await drop('clip-short.mp4', 'a.mp4');
+      await drop('hero-2400.jpg', 'a-poster.jpg');
+      const dry = await intake({ dryRun: true });
+      expect((await intake()).accepted).toEqual(dry.accepted);
+      expect(await readdir(project.config.imageDir)).toHaveLength(3);
+    }, 60000);
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses a report that is a link to a photo or video', async () => {
+    const photo = join(project.root, 'portrait.JPG');
+    await writeFile(photo, 'a photo');
+    await symlink(photo, project.config.reportPath);
+    await expect(intake()).rejects.toThrow(/"reportPath".*photo or video/);
+    expect(await readFile(photo, 'utf8')).toBe('a photo');
   });
 
   it('does not write through a report that is a hard link to an original', async () => {

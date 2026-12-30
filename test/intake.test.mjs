@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { hashFile } from '../lib/hash.mjs';
 import { createItem, emptyManifest, readManifest, writeManifest } from '../lib/manifest.mjs';
+import { renderReport } from '../lib/report.mjs';
 import { FIXTURES } from './fixtures/make-fixtures.mjs';
 import { exists, now, useProject } from './project.mjs';
 
@@ -51,7 +52,7 @@ describe('runIntake', () => {
     await drop('gallery-1600.jpg');
     await intake();
     const second = await intake();
-    expect(second.skipped).toEqual([{ file: 'gallery-1600.jpg', reason: 'already published' }]);
+    expect(second.skipped).toEqual([{ file: 'gallery-1600.jpg', reason: 'already published as `gallery-1600.jpg`' }]);
     expect(second.accepted).toHaveLength(0);
   });
 
@@ -75,6 +76,36 @@ describe('runIntake', () => {
     const after = await items();
     expect(after).toHaveLength(2);
     expect(after[0]).toEqual(manifest.items[0]);
+  });
+
+  it('keeps numbers that JavaScript cannot hold exactly', async () => {
+    await drop('gallery-1600.jpg');
+    await intake();
+    const path = project.config.manifestPath;
+    const edited = (await readFile(path, 'utf8'))
+      .replace('"photographer": null', '"photographer": null, "assetId": 1234567890123456789, "size": 1e400, "price": 1.10')
+      .replace('"items": [', '"items": [{ "file": 1.10 },');
+    await writeFile(path, edited);
+    await drop('hero-2400.jpg');
+    await intake();
+    const after = await readFile(path, 'utf8');
+    for (const text of ['1234567890123456789', '1e400', '1.10']) expect(after).toContain(`: ${text}`);
+    expect(await items()).toHaveLength(3);
+  });
+
+  it('ignores the "._" files that macOS adds on some drives', async () => {
+    await writeFile(join(project.from, '._hero-2400.jpg'), 'Mac OS X');
+    expect(await intake()).toMatchObject({ accepted: [], rejected: [], skipped: [] });
+  });
+
+  it('shows the same manifest name in the saved report as on screen when it is a link', async () => {
+    if (process.platform === 'win32') return;
+    await mkdir(join(project.root, 'client name'));
+    await writeManifest(join(project.root, 'client name', 'm.json'), emptyManifest());
+    await symlink(join('client name', 'm.json'), project.config.manifestPath);
+    await drop('hero-2400.jpg');
+    const result = await intake();
+    expect(await readFile(project.config.reportPath, 'utf8')).toBe(renderReport(result, project.config));
   });
 
   it('ignores a subfolder named like a video, and does not ask for ffmpeg because of it', async () => {
@@ -176,6 +207,7 @@ describe('runIntake', () => {
     const report = await readFile(project.config.reportPath, 'utf8');
     expect(report).toContain('`media-manifest.json`');
     expect(report).not.toContain('intake with space');
+    expect(report).not.toMatch(/drop[\\/]/);
   }, 60000);
 
   it('reports a video with its poster but keeps it out of the manifest', async () => {
