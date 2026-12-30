@@ -98,7 +98,7 @@ describe('runIntake', () => {
     const saved = Buffer.from('{"version":1,"items":[{"alt":"Caf\u00e9"}]}', 'latin1');
     await writeFile(project.config.manifestPath, saved);
     await drop('hero-2400.jpg');
-    await expect(intake()).rejects.toThrow(/manifest.*UTF-8.*save a copy first/i);
+    await expect(intake()).rejects.toThrow(/manifest.*UTF-8.*save a copy with a name that no other file has/i);
     expect(await readFile(project.config.manifestPath)).toEqual(saved);
     expect(await exists(project.config.imageDir)).toBe(false);
   });
@@ -136,7 +136,7 @@ describe('runIntake', () => {
   });
 
   describe('a file that was processed before', () => {
-    const publishAgain = /`\.media-intake-ledger\.json`/;
+    const publishAgain = /#publishing-a-file-again/;
     const expectMissing = async (reason) => {
       const result = await intake();
       expect(result).toMatchObject({ accepted: [], rejected: [], skipped: [] });
@@ -182,23 +182,31 @@ describe('runIntake', () => {
       await expectMissing(new RegExp(`\`${name}\`.*"videoDir"`));
     }, 60000);
 
-    it('is published beside what is left when its entries are deleted, as the report says', async () => {
+    it('is published beside what is left, and loses no text, with the steps in the README', async () => {
       await drop('gallery-1600.jpg', 'a.jpg');
-      await drop('clip-short.mp4', 'b.mp4');
+      await drop('hero-2400.jpg', 'b.jpg');
+      await drop('clip-short.mp4', 'c.mp4');
       await intake();
       const { imageDir, videoDir, manifestPath, ledgerPath } = project.config;
-      const left = [join(imageDir, 'a.jpg'), join(videoDir, 'b.mp4')];
+      const written = await readManifest(manifestPath);
+      written.items.forEach((item) => { item.alt = `Text of ${item.file}`; });
+      await writeManifest(manifestPath, written);
+      const left = [join(imageDir, 'b.jpg'), join(videoDir, 'c.mp4')];
       const before = await Promise.all(left.map((path) => readFile(path)));
-      await rm(join(videoDir, 'b-poster.jpg'));
-      await writeFile(manifestPath, JSON.stringify({ version: 1, items: [] }));
-      expect((await intake()).missing.map(({ file }) => file)).toEqual(['a.jpg', 'b.mp4']);
+      await rm(join(imageDir, 'a.jpg'));
+      await rm(join(videoDir, 'c-poster.jpg'));
+      expect((await intake()).missing.map(({ file }) => file)).toEqual(['a.jpg', 'c.mp4']);
 
-      await writeFile(ledgerPath, JSON.stringify({ version: 1, entries: {} }));
-      const { accepted } = await intake();
-      expect(accepted.map(({ target }) => target)).toEqual([
-        expect.stringMatching(/^a-\w{8}\.jpg$/), expect.stringMatching(/^b-\w{8}\.mp4$/),
-      ]);
+      const codes = [...(await readFile(project.config.reportPath, 'utf8')).matchAll(/\(code `(\w+)`\)/g)].map(([, code]) => code);
+      const isOther = (hash) => !codes.some((code) => hash.includes(code));
+      await writeManifest(manifestPath, { ...written, items: written.items.filter(({ hash }) => isOther(hash)) });
+      const ledger = JSON.parse(await readFile(ledgerPath, 'utf8'));
+      ledger.entries = Object.fromEntries(Object.entries(ledger.entries).filter(([hash]) => isOther(hash)));
+      await writeFile(ledgerPath, JSON.stringify(ledger));
+
+      expect((await intake()).accepted.map(({ target }) => target)).toEqual(['a.jpg', expect.stringMatching(/^c-\w{8}\.mp4$/)]);
       expect(await Promise.all(left.map((path) => readFile(path)))).toEqual(before);
+      expect((await items()).map(({ alt }) => alt)).toEqual(['Text of /images/b.jpg', project.config.placeholderAlt]);
     }, 60000);
 
     it('is found again when a person renamed the photo and its entry, also in a subfolder', async () => {

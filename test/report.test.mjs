@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { win32 } from 'node:path';
 import { resolveConfig } from '../lib/config.mjs';
 import { manifestName, renderReport } from '../lib/report.mjs';
@@ -56,18 +57,14 @@ describe('renderReport', () => {
     expect(out).toMatch(/Accepted: 1\n- Rejected: 2\n- Skipped: 3\n- Missing: 4\n- Ignored: 5\n/);
   });
 
-  // Deleting the entry of a photo also deletes the text that a person wrote in it.
-  // Moving published files is not needed, and could replace the file of another photo.
-  it('gives steps to publish a file again that keep what a person made', () => {
+  // The steps are in the README only: the next run replaces the report, and that is one of the steps.
+  it('says where to read how to publish a missing file again, and gives the code that is needed there', () => {
     const out = report({ missing: [{ file: 'a.jpg', reason: 'gone', hash: `sha256:0123456789abcdef${'0'.repeat(48)}` }] });
-    const steps = [/leave the published files where they are/i, /save copies of/i, /delete the entry/i, /run the same command again, without `--dry-run`/i, /copy your text/i];
-    const found = steps.map((step) => out.search(step));
-    expect(found).not.toContain(-1);
-    expect(found).toEqual(found.toSorted((x, y) => x - y));
-    expect(out).not.toMatch(/\b(move|put back)\b/i);
-    expect(out).toMatch(/rejected.*saved copies still have/i);
-    // Two files can have had the same name, so the name does not say which entry it is.
+    const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    expect(readme).toMatch(/^### Publishing a file again$/m);
+    expect(out).toContain('https://github.com/Gcuad/media-intake#publishing-a-file-again');
     expect(out).toMatch(/- `a\.jpg` \(code `0123456789ab`\): gone/);
+    expect(out).not.toMatch(/\bdelete\b/i);
   });
 
   it('does not say to move the files of a subfolder, because names can repeat there', () => {

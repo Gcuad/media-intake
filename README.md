@@ -126,18 +126,20 @@ result, because you may have removed it on purpose. The report then lists it
 under "Processed before, but missing now". If you changed a folder setting, it
 can still be in the old folder.
 
-To publish it again, leave the published files where they are, because nothing is
-ever replaced, and follow these steps:
+To publish it again, leave the published files where they are. The tool never
+replaces a published file. The report shows a code for each missing file.
 
-1. Save copies of the manifest and of `.media-intake-ledger.json` with names that
-   no other file has.
-2. In the two files themselves, not in the copies, delete the entry with the code
-   that the report shows for this file, if there is one. Search for the code, not
-   for the name, because another file can have the same name.
-3. Run the same command again, without `--dry-run`. If the old name is taken, the
-   file gets a new one, which the report shows. If the file is rejected, the saved
-   copies still have its entry.
-4. For a photo, copy your text from the saved copy into the new entry.
+1. Save copies of `.media-intake-ledger.json`, and of the manifest if there is
+   one, with names that no other file has.
+2. In the two files themselves, not in the copies, delete the entry with that
+   code, if there is one. Search for the code, not for the name, because another
+   file can have the same name. JSON allows no comma after the last entry.
+3. Run the same command again, without `--dry-run`. If the file is rejected, solve
+   the reason that the report gives and run again. If the old name is taken, the
+   file gets a new one, so change the links to it on your site.
+4. For a photo, copy only the `alt`, `category` and `fields` that you wrote from
+   the saved copy into the new entry. Do not put the whole copy back, because it
+   does not have the newest entries.
 
 ## Configuration
 
@@ -199,7 +201,7 @@ the tool, so only use one you trust.
 
 - **HEIC (iPhone) photos** are rejected with a clear message, because the
   standard build of [sharp](https://sharp.pixelplumbing.com) cannot decode them.
-  Export them as JPEG with a name that no other file has first.
+  First export them as JPEG, with a name that no other file has.
 - It reads `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`, `.heic`, `.mp4`, `.mov`,
   `.m4v` and `.webm`. Other files **and subfolders** are not processed. The
   report lists them under "Ignored".
