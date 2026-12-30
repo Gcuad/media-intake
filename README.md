@@ -170,7 +170,7 @@ export default {
 | `thresholds.smallWidth` | `1400` | Accepted photos narrower than this are marked `small` |
 | `thresholds.heroWidth` | `2000` | Photos at least this wide get the `hero` slot; others get `gallery` |
 | `placeholderAlt` | `Image pending description` | Alt text until a person writes the real one. The report counts the photos that still have it. |
-| `maxVideoMB` | `8` | Converted videos larger than this are rejected. Phone clips in full HD can reach 8 MB within seconds, so raise it if your site can carry more. |
+| `maxVideoMB` | `25` | Converted videos larger than this are rejected. A phone clip in full HD can reach 25 MB in less than 20 seconds. Raise it for longer clips, or lower it for faster pages. |
 
 Changing a public path or folder affects new files only. Files that are already
 published, and their entries in the manifest, stay as they are.

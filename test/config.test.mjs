@@ -22,7 +22,7 @@ describe('resolveConfig', () => {
       customFields: [],
       thresholds: { minWidth: 900, smallWidth: 1400, heroWidth: 2000 },
       placeholderAlt: 'Image pending description',
-      maxVideoMB: 8,
+      maxVideoMB: 25,
     });
   });
 
