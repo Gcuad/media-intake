@@ -86,7 +86,7 @@ describe('transcodeVideo', () => {
   it('says that a picture named like a video is a picture', async () => {
     const path = join(dir, 'photo.mp4');
     await copyFile(join(F, 'hero-2400.jpg'), path);
-    await expect(transcodeVideo(path, join(dir, 'photo-out.mp4'))).rejects.toThrow(/picture.*add a copy.*not in use/);
+    await expect(transcodeVideo(path, join(dir, 'photo-out.mp4'))).rejects.toThrow(/picture.*add a copy.*that no other file has$/);
   });
 
   it('throws and deletes the output when the ceiling is exceeded', async () => {

@@ -98,7 +98,7 @@ describe('runIntake', () => {
     const saved = Buffer.from('{"version":1,"items":[{"alt":"Caf\u00e9"}]}', 'latin1');
     await writeFile(project.config.manifestPath, saved);
     await drop('hero-2400.jpg');
-    await expect(intake()).rejects.toThrow(/manifest.*UTF-8/);
+    await expect(intake()).rejects.toThrow(/manifest.*UTF-8.*save a copy first/i);
     expect(await readFile(project.config.manifestPath)).toEqual(saved);
     expect(await exists(project.config.imageDir)).toBe(false);
   });
@@ -136,7 +136,7 @@ describe('runIntake', () => {
   });
 
   describe('a file that was processed before', () => {
-    const publishAgain = /in `\.media-intake-ledger\.json`/;
+    const publishAgain = /`\.media-intake-ledger\.json`/;
     const expectMissing = async (reason) => {
       const result = await intake();
       expect(result).toMatchObject({ accepted: [], rejected: [], skipped: [] });
@@ -180,6 +180,25 @@ describe('runIntake', () => {
       await intake();
       await rm(join(project.config.videoDir, name));
       await expectMissing(new RegExp(`\`${name}\`.*"videoDir"`));
+    }, 60000);
+
+    it('is published beside what is left when its entries are deleted, as the report says', async () => {
+      await drop('gallery-1600.jpg', 'a.jpg');
+      await drop('clip-short.mp4', 'b.mp4');
+      await intake();
+      const { imageDir, videoDir, manifestPath, ledgerPath } = project.config;
+      const left = [join(imageDir, 'a.jpg'), join(videoDir, 'b.mp4')];
+      const before = await Promise.all(left.map((path) => readFile(path)));
+      await rm(join(videoDir, 'b-poster.jpg'));
+      await writeFile(manifestPath, JSON.stringify({ version: 1, items: [] }));
+      expect((await intake()).missing.map(({ file }) => file)).toEqual(['a.jpg', 'b.mp4']);
+
+      await writeFile(ledgerPath, JSON.stringify({ version: 1, entries: {} }));
+      const { accepted } = await intake();
+      expect(accepted.map(({ target }) => target)).toEqual([
+        expect.stringMatching(/^a-\w{8}\.jpg$/), expect.stringMatching(/^b-\w{8}\.mp4$/),
+      ]);
+      expect(await Promise.all(left.map((path) => readFile(path)))).toEqual(before);
     }, 60000);
 
     it('is found again when a person renamed the photo and its entry, also in a subfolder', async () => {
