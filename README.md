@@ -86,7 +86,7 @@ A manifest entry looks like this:
 
 `file` is a URL, so special characters in the file name are encoded: `a #1.jpg`
 becomes `/images/a%20%231.jpg`. The `publicImagePath` setting is used as you
-wrote it.
+wrote it, without a slash at the end.
 
 Open each photo, replace the placeholder `alt`, and fill in the rest. Later runs
 add new entries and keep the edits you saved. Save the file as UTF-8, and wait

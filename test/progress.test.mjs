@@ -78,12 +78,16 @@ describe('saving progress', () => {
       await expect(intake()).rejects.toThrow(/Could not save.*changed/);
     } finally { writeFileSync.mockImplementation(write); }
     expect(await readFile(path, 'utf8')).toBe('an edit');
+    // Only a file that was recorded may stay.
+    const published = (await Promise.all([project.config.imageDir, project.config.videoDir].map((dir) => readdir(dir)))).flat();
+    expect(published.filter((n) => n.startsWith('new'))).toEqual(key === 'reportPath' ? ['new.jpg'] : []);
     expect((await readdir(project.root)).filter((n) => /\.(tmp|lock)$/.test(n))).toEqual([]);
   }, 60000);
 
-  it.each(['clip-1080p.mp4', 'wide.bmp'])('does not publish %s if it changes while it is being converted', async (fixture) => {
+  it.each(['clip-1080p.mp4', 'wide.bmp', 'hero-2400.jpg'])('does not publish %s if it changes while it is being converted', async (fixture) => {
     const name = `a.${fixture.split('.')[1]}`;
     await drop(fixture, name);
+    await drop(fixture, `b.${fixture.split('.')[1]}`);
     // The run asks this signal whether to stop, also right after converting.
     const { signal } = new AbortController();
     let changed = false;
@@ -94,11 +98,10 @@ describe('saving progress', () => {
       changed = true;
     };
     const result = await intake({ signal });
-    expect(result.accepted).toEqual([]);
     expect(result.rejected).toEqual([{ file: name, reason: expect.stringMatching(/changed while.*run again/) }]);
-    expect(await readdir(project.config.imageDir)).toEqual([]);
-    expect(await readdir(project.config.videoDir)).toEqual([]);
-    expect((await intake()).accepted).toHaveLength(1);
+    // An identical file that did not change is no longer a duplicate of anything.
+    expect(result.accepted.map((a) => a.file)).toEqual([`b.${fixture.split('.')[1]}`]);
+    expect((await intake()).accepted.map((a) => a.file)).toEqual([name]);
   }, 60000);
 
   it('keeps what another computer added to the ledger during the run', async () => {
@@ -216,6 +219,21 @@ describe('saving progress', () => {
       await converting();
       await locked(join(project.root, 'state'), () => expect(run).rejects.toThrow(/manifest/i));
       expect(await readdir(project.config.imageDir)).toEqual([]);
+    }, 60000);
+
+    it('stops, instead of rejecting photos, when the manifest can no longer be reached', async () => {
+      await mkdir(join(project.root, 'state'));
+      project.configure({ manifestPath: 'state/manifest.json' });
+      await drop('clip-1080p.mp4', 'a.mp4');
+      await drop('hero-2400.jpg', 'b.jpg');
+      const run = intake();
+      run.catch(() => {});
+      await converting();
+      await chmod(join(project.root, 'state'), 0o000);
+      try {
+        await expect(run).rejects.toMatchObject({ name: 'IntakeError', message: expect.stringContaining('EACCES') });
+      } finally { await chmod(join(project.root, 'state'), 0o700); }
+      expect(await exists(project.config.reportPath)).toBe(false);
     }, 60000);
 
     it('keeps finished work when only the report cannot be saved', async () => {

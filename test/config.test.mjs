@@ -64,6 +64,7 @@ describe('resolveConfig', () => {
     ['a public path with a line break', { publicImagePath: '/a\nb' }, /"publicImagePath"/],
     ['a public path with a backslash', { publicImagePath: '/a\\b' }, /"publicImagePath".*"\\"/],
     ['a public path of slashes only', { publicImagePath: '//' }, /"publicImagePath"/],
+    ['a public path that starts with three slashes', { publicImagePath: '///images' }, /"publicImagePath"/],
     ['a list with an empty slot', { customFields: ['a', , 'b'] }, /"customFields"/],
     ['a public path with a query', { publicVideoPath: '/v?size=l' }, /"publicVideoPath"/],
     ['two names that differ only in case', { manifestPath: 'Data.json', ledgerPath: 'data.json' }, /same file/],
