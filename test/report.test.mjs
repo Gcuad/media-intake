@@ -51,19 +51,27 @@ describe('renderReport', () => {
   });
 
   it('counts every group', () => {
-    const files = (n) => Array.from({ length: n }, (_, i) => ({ file: `${i}.jpg`, target: `${i}.jpg`, reason: 'x', slot: 'hero' }));
+    const files = (n) => Array.from({ length: n }, (_, i) => ({ file: `${i}.jpg`, target: `${i}.jpg`, reason: 'x', slot: 'hero', hash: 'sha256:0' }));
     const out = report({ accepted: files(1), rejected: files(2), skipped: files(3), missing: files(4), ignored: ['a', 'b', 'c', 'd', 'e'] });
     expect(out).toMatch(/Accepted: 1\n- Rejected: 2\n- Skipped: 3\n- Missing: 4\n- Ignored: 5\n/);
   });
 
   // Deleting the entry of a photo also deletes the text that a person wrote in it.
-  it('says to save the text of an entry before it says to delete the entry', () => {
-    const out = report({ missing: [{ file: 'a.jpg', reason: 'gone' }] });
-    const [save, remove, restore] = [/save a copy of the text/i, /delete the entry/i, /put (the|your) text back/i].map((r) => out.search(r));
-    expect(save).toBeGreaterThan(-1);
-    expect(remove).toBeGreaterThan(save);
-    expect(restore).toBeGreaterThan(remove);
-    expect(out).toMatch(/keep the original/i);
+  it('gives steps to publish a file again that keep what a person made', () => {
+    const out = report({ missing: [{ file: 'a.jpg', reason: 'gone', hash: `sha256:0123456789abcdef${'0'.repeat(48)}` }] });
+    const steps = [/keep the original/i, /save a copy of the text/i, /delete the entry/i, /move aside/i, /put (the|your) text back/i];
+    const found = steps.map((step) => out.search(step));
+    expect(found).not.toContain(-1);
+    expect(found).toEqual(found.toSorted((x, y) => x - y));
+    expect(out).not.toMatch(/delete what is left/i);
+    // Two files can have had the same name, so the name does not say which entry it is.
+    expect(out).toMatch(/- `a\.jpg` \(code `0123456789ab`\): gone/);
+  });
+
+  it('does not say to move the files of a subfolder, because names can repeat there', () => {
+    const out = report({ ignored: ['day 2/'] });
+    expect(out).toMatch(/--from/);
+    expect(out).not.toMatch(/\bmove\b/i);
   });
 
   it('says how many earlier photos still have the placeholder', () => {

@@ -136,12 +136,16 @@ describe('runIntake', () => {
   });
 
   describe('a file that was processed before', () => {
-    const publishAgain = /its entry in `\.media-intake-ledger\.json`/;
+    const publishAgain = /in `\.media-intake-ledger\.json`/;
     const expectMissing = async (reason) => {
       const result = await intake();
       expect(result).toMatchObject({ accepted: [], rejected: [], skipped: [] });
-      expect(result.missing).toEqual([{ file: expect.any(String), reason: expect.stringMatching(reason) }]);
-      expect(await readFile(project.config.reportPath, 'utf8')).toMatch(publishAgain);
+      expect(result.missing).toEqual([{ file: expect.any(String), reason: expect.stringMatching(reason), hash: expect.any(String) }]);
+      const text = await readFile(project.config.reportPath, 'utf8');
+      expect(text).toMatch(publishAgain);
+      // The code in the report leads to one entry of the ledger.
+      const [, code] = text.match(/\(code `(\w+)`\)/);
+      expect((await readFile(project.config.ledgerPath, 'utf8')).split(code)).toHaveLength(2);
     };
 
     it('is missing if the manifest no longer lists the photo', async () => {
@@ -230,8 +234,8 @@ describe('runIntake', () => {
     await writeFile(join(project.from, 'broken.jpg'), 'not an image');
     await writeFile(join(project.from, 'broken.mp4'), 'not a video');
     const [photo, video] = (await intake()).rejected.map((r) => r.reason);
-    expect(photo).toMatch(/export it as a JPEG/);
-    expect(video).toMatch(/export it as an MP4/);
+    expect(photo).toMatch(/export it as a JPEG with a new name/);
+    expect(video).toMatch(/export it as an MP4 with a new name/);
   });
 
   it('asks to check a photo that it had to read less strictly', async () => {

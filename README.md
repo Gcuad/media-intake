@@ -126,14 +126,17 @@ result, because you may have removed it on purpose. The report then lists it
 under "Processed before, but missing now". If you changed a folder setting, it
 can still be in the old folder.
 
-To publish it again, keep the original and follow these steps:
+To publish it again, keep the original and follow these steps. The report shows a
+code for each of these files. Search for the code, not for the name, because
+another file can have the same name.
 
-1. If the manifest has an entry for it, save a copy of the text that you wrote
-   there. Then delete the entry.
-2. Delete its entry in `.media-intake-ledger.json`: search for the file name.
-3. Delete what is left of its published files, such as a video without its
-   poster.
-4. Run the same command again, and put your text back in the new entry.
+1. If the code is in the manifest, save a copy of the text that you wrote in that
+   entry. Then delete the entry.
+2. Delete the entry with the code in `.media-intake-ledger.json`.
+3. Move aside what is left of its published files, such as a video without its
+   poster, unless another photo uses them now.
+4. Run the same command again. Then put your text back in the new entry, and any
+   poster that you made by hand.
 
 ## Configuration
 
